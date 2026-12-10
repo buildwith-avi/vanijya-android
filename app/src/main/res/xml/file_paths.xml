@@ -1,6 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    Strict least-privilege FileProvider path allowlist.
+    Only explicit share/export/camera/media subdirectories are exposed;
+    databases/, shared_prefs/, and plaintext staging directories (vbk_staging/,
+    vbk_restore_stage/, ca_pack_tmp_*) are never reachable.
+-->
 <paths>
     <cache-path name="vanijya_exports_cache" path="exports/" />
+    <cache-path name="vanijya_gst_exports_cache" path="gst_exports/" />
+    <cache-path name="vanijya_pdfs_cache" path="vanijya_pdfs/" />
+    <cache-path name="vanijya_backups_cache" path="backups/" />
+    <cache-path name="vanijya_camera_receipts" path="camera_receipts/" />
     <files-path name="vanijya_exports_files" path="exports/" />
+    <files-path name="vanijya_backups_files" path="backups/" />
     <files-path name="vanijya_images" path="item_images/" />
+    <files-path name="vanijya_employee_photos" path="employee_photos/" />
+    <files-path name="vanijya_employee_docs" path="employee_docs/" />
+    <files-path name="vanijya_expense_receipts" path="expense_receipts/" />
+    <files-path name="vanijya_supplier_bills" path="supplier_bills/" />
 </paths>

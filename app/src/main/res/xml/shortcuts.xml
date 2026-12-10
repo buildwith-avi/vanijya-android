@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="shortcut_new_sale"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_new_sale_short"
+        android:shortcutLongLabel="@string/shortcut_new_sale_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aistudio.vanijya.kxpqzm"
+            android:targetClass="com.example.MainActivity">
+            <extra android:name="vanijya_alert_route" android:value="billing_new_sale" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="shortcut_add_expense"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_add_expense_short"
+        android:shortcutLongLabel="@string/shortcut_add_expense_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aistudio.vanijya.kxpqzm"
+            android:targetClass="com.example.MainActivity">
+            <extra android:name="vanijya_alert_route" android:value="cash_add_expense" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="shortcut_scan_barcode"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_scan_barcode_short"
+        android:shortcutLongLabel="@string/shortcut_scan_barcode_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aistudio.vanijya.kxpqzm"
+            android:targetClass="com.example.MainActivity">
+            <extra android:name="vanijya_alert_route" android:value="stock_scan_barcode" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="shortcut_mark_attendance"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_mark_attendance_short"
+        android:shortcutLongLabel="@string/shortcut_mark_attendance_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aistudio.vanijya.kxpqzm"
+            android:targetClass="com.example.MainActivity">
+            <extra android:name="vanijya_alert_route" android:value="staff_mark_attendance" />
+        </intent>
+    </shortcut>
+</shortcuts>

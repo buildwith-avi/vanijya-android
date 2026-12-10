@@ -101,6 +101,7 @@ import com.example.core.database.PartyEntity
 import com.example.core.database.TaxRateEntity
 import com.example.core.database.TxnEntity
 import com.example.core.designsystem.AmountText
+import com.example.core.designsystem.BottomActionBar
 import com.example.core.designsystem.GlassSheet
 import com.example.core.designsystem.VanijyaAddButton
 import com.example.core.designsystem.VanijyaButton
@@ -111,7 +112,9 @@ import com.example.core.model.GstCalculatedLine
 import com.example.core.model.GstCalculationResult
 import com.example.core.model.GstSupplyType
 import com.example.core.model.GstTaxCategory
+import com.example.core.model.LandedCostAllocationMode
 import com.example.core.model.Money
+import com.example.core.model.NegativeStockWarning
 import com.example.core.model.SalesDocTypes
 import com.example.core.model.Validators
 import com.example.ui.theme.AmberSale
@@ -121,6 +124,7 @@ import com.example.ui.theme.GoldPrimary
 import com.example.ui.theme.LocalVanijyaGlass
 import com.example.ui.theme.PurchaseBlue
 import com.example.ui.theme.ToPayRed
+import com.example.ui.theme.BrandOnDarkSurface
 import com.example.ui.theme.VioletPrimary
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -153,7 +157,11 @@ data class BillingDraftLineItem(
     val taxCategory: GstTaxCategory = GstTaxCategory.TAXABLE,
     val batchId: String = "",
     val batchNumber: String = "",
-    val serialNumbersCsv: String = ""
+    val serialNumbersCsv: String = "",
+    val itcEligible: Boolean = true,
+    val mfgDate: Long = 0L,
+    val expiryDate: Long = 0L,
+    val mrpPaise: Long = 0L
 ) {
     /**
      * Effective discount basis points (100 bps = 1%) for GstCalculationEngine.
@@ -704,6 +712,9 @@ fun PartyCard(
     onReturnOriginalInvoiceChange: (String) -> Unit,
     onReturnSettlementModeChange: (String) -> Unit,
     onChallanHidePricesChange: (Boolean) -> Unit,
+    billPhotoUri: String = "",
+    onAttachBillPhoto: () -> Unit = {},
+    onRemoveBillPhoto: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isPurchase = isPurchaseVariant(docType)
@@ -1070,6 +1081,74 @@ fun PartyCard(
                     checked = itcEligible,
                     onCheckedChange = onItcEligibleChange
                 )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable {
+                        onPlaceOfSupplyChange(placeOfSupplyStateCode, supplyTypeOverride, !isReverseCharge)
+                    }
+                    .padding(vertical = 4.dp)
+                    .testTag("purchase_rcm_switch"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Reverse Charge Purchase (RCM)",
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = if (isReverseCharge) "Tax payable directly by recipient under Sec 9(3)/9(4)" else "Standard forward-charge GST purchase",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = isReverseCharge,
+                    onCheckedChange = { enabled ->
+                        onPlaceOfSupplyChange(placeOfSupplyStateCode, supplyTypeOverride, enabled)
+                    }
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = onAttachBillPhoto,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("attach_supplier_bill_photo_btn")
+                ) {
+                    Text(
+                        text = if (billPhotoUri.isBlank()) "Attach Supplier Bill Photo" else "Change Bill Photo (Saved)",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                if (billPhotoUri.isNotBlank()) {
+                    TextButton(
+                        onClick = onRemoveBillPhoto,
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("remove_supplier_bill_photo_btn")
+                    ) {
+                        Text("Remove", color = CoralError, fontSize = 12.sp)
+                    }
+                }
             }
         }
 
@@ -1546,7 +1625,8 @@ fun ItemEditSheet(
     taxRates: List<TaxRateEntity>,
     onDismiss: () -> Unit,
     onSaveLine: (BillingDraftLineItem) -> Unit,
-    onDeleteLine: (() -> Unit)? = null
+    onDeleteLine: (() -> Unit)? = null,
+    reservedQtyByItemId: Map<String, Long> = emptyMap()
 ) {
     val isPurchase = isPurchaseVariant(docType)
     val defaultCatalogItem = catalogItems.firstOrNull()
@@ -1610,6 +1690,27 @@ fun ItemEditSheet(
     var lineSerialCsv by remember(editingLineIndex, initialLine) {
         mutableStateOf(initialLine?.serialNumbersCsv ?: "")
     }
+    var lineItcEligible by remember(editingLineIndex, initialLine) {
+        mutableStateOf(initialLine?.itcEligible ?: true)
+    }
+    val dateFmt = remember { SimpleDateFormat("dd/MM/yyyy", Locale.ENGLISH) }
+    var lineMfgDateText by remember(editingLineIndex, initialLine) {
+        mutableStateOf(
+            if ((initialLine?.mfgDate ?: 0L) > 0L) dateFmt.format(Date(initialLine!!.mfgDate)) else ""
+        )
+    }
+    var lineExpiryDateText by remember(editingLineIndex, initialLine) {
+        mutableStateOf(
+            if ((initialLine?.expiryDate ?: 0L) > 0L) dateFmt.format(Date(initialLine!!.expiryDate)) else ""
+        )
+    }
+    var lineMrpText by remember(editingLineIndex, initialLine) {
+        val mrpP = initialLine?.mrpPaise ?: defaultCatalogItem?.mrpPaise ?: 0L
+        mutableStateOf(if (mrpP > 0L) (mrpP / 100L).toString() else "")
+    }
+    val selectedCatalogItem = remember(catalogItems, lineItemId) {
+        catalogItems.firstOrNull { it.id == lineItemId }
+    }
 
     val filteredCatalog = remember(catalogItems, catalogSearchQuery) {
         if (catalogSearchQuery.isBlank()) {
@@ -1654,7 +1755,86 @@ fun ItemEditSheet(
     GlassSheet(
         onDismissRequest = onDismiss,
         title = if (isEditingExistingLine) "Edit Item Line #${editingLineIndex + 1}" else "Add Item to Bill",
-        subtitle = "Search item catalog by name/code/barcode or enter a custom line item"
+        subtitle = "Search item catalog by name/code/barcode or enter a custom line item",
+        bottomBar = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (isEditingExistingLine && onDeleteLine != null) {
+                    VanijyaButton(
+                        text = "Delete",
+                        icon = Icons.Default.Delete,
+                        isOutlined = true,
+                        onClick = {
+                            onDeleteLine()
+                            onDismiss()
+                        },
+                        modifier = Modifier.weight(1f),
+                        testTag = "line_editor_delete_btn"
+                    )
+                } else {
+                    VanijyaButton(
+                        text = "Cancel",
+                        isOutlined = true,
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                VanijyaButton(
+                    text = if (isEditingExistingLine) "Save Line" else "Add to Bill",
+                    icon = Icons.Default.CheckCircle,
+                    onClick = {
+                        val parsedQty = lineQtyText.toLongOrNull() ?: 0L
+                        val parsedFree = lineFreeQtyText.toLongOrNull() ?: 0L
+                        val parsedDiscPct = if (!isDiscountInRupees) {
+                            (lineDiscountInputText.toIntOrNull() ?: 0).coerceIn(0, 99)
+                        } else 0
+                        val parsedDiscPaise = if (isDiscountInRupees) {
+                            (lineDiscountInputText.toLongOrNull() ?: 0L) * 100L
+                        } else 0L
+                        val batch = itemBatches.firstOrNull { it.itemId == lineItemId && !it.isDeleted }
+                        val parsedMfg = runCatching {
+                            if (lineMfgDateText.isBlank()) 0L else dateFmt.parse(lineMfgDateText.trim())?.time ?: 0L
+                        }.getOrDefault(0L)
+                        val parsedExp = runCatching {
+                            if (lineExpiryDateText.isBlank()) 0L else dateFmt.parse(lineExpiryDateText.trim())?.time ?: 0L
+                        }.getOrDefault(0L)
+                        val parsedMrpPaise = runCatching {
+                            if (lineMrpText.isBlank()) 0L else Money.parseInput(lineMrpText).paise
+                        }.getOrDefault(0L)
+                        onSaveLine(
+                            BillingDraftLineItem(
+                                id = initialLine?.id ?: UUID.randomUUID().toString(),
+                                itemId = lineItemId,
+                                itemName = lineItemName.trim().ifBlank { "Item" },
+                                itemCode = lineItemCode,
+                                hsnSacCode = lineHsn.ifBlank { "1006" },
+                                unit = lineUnit.ifBlank { "PCS" },
+                                qty = parsedQty,
+                                freeQty = parsedFree,
+                                unitPricePaise = previewRatePaise,
+                                purchaseCostPaise = linePurchaseCostPaise,
+                                discountPercent = parsedDiscPct,
+                                discountAmountPaise = parsedDiscPaise,
+                                isDiscountInRupees = isDiscountInRupees,
+                                taxRateBps = lineTaxRateBps,
+                                taxInclusive = lineTaxInclusive,
+                                batchId = if (lineBatchNo.isNotBlank() && lineBatchNo != batch?.batchNumber) "" else (batch?.id ?: ""),
+                                batchNumber = lineBatchNo.ifBlank { batch?.batchNumber.orEmpty() },
+                                serialNumbersCsv = lineSerialCsv,
+                                itcEligible = lineItcEligible,
+                                mfgDate = parsedMfg,
+                                expiryDate = parsedExp,
+                                mrpPaise = parsedMrpPaise
+                            )
+                        )
+                    },
+                    modifier = Modifier.weight(1.2f),
+                    testTag = "line_editor_confirm_btn"
+                )
+            }
+        }
     ) {
         // 1. Searchable Item Picker
         if (catalogItems.isNotEmpty()) {
@@ -1690,17 +1870,47 @@ fun ItemEditSheet(
                             linePurchaseCostPaise = catItem.purchasePricePaise
                             lineTaxRateBps = catItem.taxRateBps
                             lineTaxInclusive = catItem.taxInclusive
+                            if (catItem.mrpPaise > 0L) lineMrpText = (catItem.mrpPaise / 100L).toString()
                             val batch = itemBatches.firstOrNull { it.itemId == catItem.id && !it.isDeleted }
                             lineBatchNo = batch?.batchNumber ?: ""
                         },
                         label = {
+                            val resQty = reservedQtyByItemId[catItem.id] ?: 0L
+                            val availQty = catItem.currentStockQty - resQty
+                            val displayPrice = if (isPurchase) catItem.purchasePricePaise else catItem.salePricePaise
+                            val stockText = if (catItem.itemType == "PRODUCT") {
+                                if (resQty > 0L) " • Avail $availQty (Res $resQty)" else " • Stock ${catItem.currentStockQty}"
+                            } else ""
                             Text(
-                                text = "${catItem.name} (₹${catItem.salePricePaise / 100L})",
+                                text = "${catItem.name} (₹${displayPrice / 100L}$stockText)",
                                 fontSize = 12.sp
                             )
                         },
                         colors = vanijyaFilterChipColors(),
                         modifier = Modifier.testTag("catalog_item_chip_${catItem.id}")
+                    )
+                }
+            }
+            if (selectedCatalogItem != null && selectedCatalogItem.itemType == "PRODUCT") {
+                val resQty = reservedQtyByItemId[selectedCatalogItem.id] ?: 0L
+                val availQty = selectedCatalogItem.currentStockQty - resQty
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (!isPurchase && previewQty > availQty) {
+                        CoralError.copy(alpha = 0.14f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "On hand: ${selectedCatalogItem.currentStockQty} ${selectedCatalogItem.primaryUnit}  |  Reserved (Orders): $resQty  |  Available: $availQty",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = if (!isPurchase && previewQty > availQty) CoralError else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     )
                 }
             }
@@ -1873,27 +2083,109 @@ fun ItemEditSheet(
             }
         }
 
-        // Optional Batch / Serial Row
+        // Optional Batch, Expiry, MRP, Serial & Per-Line ITC Section
+        if (isPurchase) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { lineItcEligible = !lineItcEligible }
+                    .padding(vertical = 2.dp)
+                    .testTag("line_itc_eligible_switch"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Line ITC Eligible",
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Switch(
+                    checked = lineItcEligible,
+                    onCheckedChange = { lineItcEligible = it }
+                )
+            }
+        }
+        val showExtendedBatchSerial = isPurchase ||
+            selectedCatalogItem?.trackBatch == true ||
+            selectedCatalogItem?.trackSerial == true
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = lineBatchNo,
                 onValueChange = { lineBatchNo = it },
-                label = { Text("Batch No. (Optional)", fontSize = 12.sp) },
+                label = {
+                    Text(
+                        text = if (selectedCatalogItem?.trackBatch == true) "Batch No. *" else "Batch No. (Optional)",
+                        fontSize = 12.sp
+                    )
+                },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 colors = vanijyaTextFieldColors(),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("line_editor_batch_input")
             )
             OutlinedTextField(
-                value = lineSerialCsv,
-                onValueChange = { lineSerialCsv = it },
-                label = { Text("Serial / IMEI (Optional)", fontSize = 12.sp) },
+                value = lineMrpText,
+                onValueChange = { s -> lineMrpText = s.filter { it.isDigit() || it == '.' }.take(10) },
+                label = { Text("MRP (₹)", fontSize = 12.sp) },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 shape = RoundedCornerShape(14.dp),
                 colors = vanijyaTextFieldColors(),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(0.8f)
+                    .testTag("line_editor_mrp_input")
             )
         }
+        if (showExtendedBatchSerial) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = lineMfgDateText,
+                    onValueChange = { lineMfgDateText = it.take(10) },
+                    label = { Text("Mfg Date (dd/MM/yyyy)", fontSize = 11.sp) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = vanijyaTextFieldColors(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("line_editor_mfg_input")
+                )
+                OutlinedTextField(
+                    value = lineExpiryDateText,
+                    onValueChange = { lineExpiryDateText = it.take(10) },
+                    label = { Text("Expiry (dd/MM/yyyy)", fontSize = 11.sp) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = vanijyaTextFieldColors(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("line_editor_expiry_input")
+                )
+            }
+        }
+        OutlinedTextField(
+            value = lineSerialCsv,
+            onValueChange = { lineSerialCsv = it },
+            label = {
+                Text(
+                    text = if (selectedCatalogItem?.trackSerial == true) {
+                        "Serial / IMEI Numbers (comma or newline separated)"
+                    } else {
+                        "Serial / IMEI (Optional, comma or newline separated)"
+                    },
+                    fontSize = 12.sp
+                )
+            },
+            minLines = 1,
+            maxLines = 3,
+            shape = RoundedCornerShape(14.dp),
+            colors = vanijyaTextFieldColors(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("line_editor_serial_input")
+        )
 
         // 6. Live Line-Total Preview Card
         Surface(
@@ -1936,71 +2228,6 @@ fun ItemEditSheet(
             }
         }
 
-        // 7. Save & Delete Buttons
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (isEditingExistingLine && onDeleteLine != null) {
-                VanijyaButton(
-                    text = "Delete",
-                    icon = Icons.Default.Delete,
-                    isOutlined = true,
-                    onClick = {
-                        onDeleteLine()
-                        onDismiss()
-                    },
-                    modifier = Modifier.weight(1f),
-                    testTag = "line_editor_delete_btn"
-                )
-            } else {
-                VanijyaButton(
-                    text = "Cancel",
-                    isOutlined = true,
-                    onClick = onDismiss,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            VanijyaButton(
-                text = if (isEditingExistingLine) "Save Line" else "Add to Bill",
-                icon = Icons.Default.CheckCircle,
-                onClick = {
-                    val parsedQty = lineQtyText.toLongOrNull() ?: 0L
-                    val parsedFree = lineFreeQtyText.toLongOrNull() ?: 0L
-                    val parsedDiscPct = if (!isDiscountInRupees) {
-                        (lineDiscountInputText.toIntOrNull() ?: 0).coerceIn(0, 99)
-                    } else 0
-                    val parsedDiscPaise = if (isDiscountInRupees) {
-                        (lineDiscountInputText.toLongOrNull() ?: 0L) * 100L
-                    } else 0L
-                    val batch = itemBatches.firstOrNull { it.itemId == lineItemId && !it.isDeleted }
-                    onSaveLine(
-                        BillingDraftLineItem(
-                            id = initialLine?.id ?: UUID.randomUUID().toString(),
-                            itemId = lineItemId,
-                            itemName = lineItemName.trim().ifBlank { "Item" },
-                            itemCode = lineItemCode,
-                            hsnSacCode = lineHsn.ifBlank { "1006" },
-                            unit = lineUnit.ifBlank { "PCS" },
-                            qty = parsedQty,
-                            freeQty = parsedFree,
-                            unitPricePaise = previewRatePaise,
-                            purchaseCostPaise = linePurchaseCostPaise,
-                            discountPercent = parsedDiscPct,
-                            discountAmountPaise = parsedDiscPaise,
-                            isDiscountInRupees = isDiscountInRupees,
-                            taxRateBps = lineTaxRateBps,
-                            taxInclusive = lineTaxInclusive,
-                            batchId = batch?.id ?: "",
-                            batchNumber = lineBatchNo.ifBlank { batch?.batchNumber.orEmpty() },
-                            serialNumbersCsv = lineSerialCsv
-                        )
-                    )
-                },
-                modifier = Modifier.weight(1.2f),
-                testTag = "line_editor_confirm_btn"
-            )
-        }
     }
 }
 
@@ -2027,6 +2254,9 @@ fun BillSummaryCard(
     freightChargeInputText: String = "",
     onInvoiceDiscountChange: (String) -> Unit = {},
     onFreightChargeChange: (String) -> Unit = {},
+    isPurchase: Boolean = false,
+    landedCostMode: LandedCostAllocationMode = LandedCostAllocationMode.BY_VALUE,
+    onLandedCostModeChange: (LandedCostAllocationMode) -> Unit = {},
     hideAmounts: Boolean = false,
     decimals: Int = 2,
     modifier: Modifier = Modifier
@@ -2391,19 +2621,45 @@ fun BillSummaryCard(
         }
 
         AnimatedVisibility(visible = isEditable && showChargesInputRow) {
-            PaddingBox(top = 6.dp) {
-                OutlinedTextField(
-                    value = freightChargeInputText,
-                    onValueChange = { onFreightChargeChange(it.filter(Char::isDigit).take(7)) },
-                    label = { Text("Freight / Packing Charges (₹)", fontSize = 12.sp) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = vanijyaTextFieldColors(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("bill_summary_freight_input")
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                PaddingBox(top = 6.dp) {
+                    OutlinedTextField(
+                        value = freightChargeInputText,
+                        onValueChange = { onFreightChargeChange(it.filter(Char::isDigit).take(7)) },
+                        label = { Text("Freight / Packing / Duties (₹)", fontSize = 12.sp) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = vanijyaTextFieldColors(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("bill_summary_freight_input")
+                    )
+                }
+                if (isPurchase && otherChargesPaise > 0L) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Apportion landed cost",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            LandedCostAllocationMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = landedCostMode == mode,
+                                    onClick = { onLandedCostModeChange(mode) },
+                                    label = { Text(mode.label, fontSize = 11.sp) },
+                                    colors = vanijyaFilterChipColors(),
+                                    modifier = Modifier.testTag("landed_cost_mode_${mode.name}")
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -2463,7 +2719,7 @@ fun BillSummaryCard(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.8.sp
                     ),
-                    color = Color.White.copy(alpha = 0.92f)
+                    color = BrandOnDarkSurface.copy(alpha = 0.92f)
                 )
                 Text(
                     text = if (hideAmounts) "₹ ••••••" else Money(grandTotalPaise).formatIndian(decimals = decimals),
@@ -2472,7 +2728,7 @@ fun BillSummaryCard(
                         fontWeight = FontWeight.Bold,
                         fontFeatureSettings = "tnum"
                     ),
-                    color = Color.White,
+                    color = BrandOnDarkSurface,
                     modifier = Modifier.testTag("bill_summary_grand_total_text")
                 )
             }
@@ -2561,7 +2817,10 @@ fun PaymentCard(
     onAmountInputChange: (String) -> Unit,
     onSelectPaymentStatusChip: (String) -> Unit, // "Paid", "Partial", "Unpaid"
     onSelectPaymentMode: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    bankAccounts: List<com.example.core.database.BankAccountEntity> = emptyList(),
+    selectedBankAccountId: String = "",
+    onSelectBankAccount: (String) -> Unit = {}
 ) {
     if (!shouldShowPaymentCard(docType)) return
 
@@ -2663,6 +2922,46 @@ fun PaymentCard(
             }
         }
 
+        // Bank Account selector for non-cash modes (defaults to default active bank account)
+        val activeBanks = remember(bankAccounts) { bankAccounts.filter { !it.isDeleted && it.isActive } }
+        if (!selectedPaymentMode.equals("Cash", ignoreCase = true) && activeBanks.isNotEmpty()) {
+            val effectiveBankId = selectedBankAccountId.takeIf { id -> activeBanks.any { it.id == id } }
+                ?: activeBanks.firstOrNull { it.isDefault }?.id
+                ?: activeBanks.first().id
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Bank Account",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                activeBanks.forEach { acc ->
+                    val selected = effectiveBankId == acc.id
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onSelectBankAccount(acc.id) },
+                        label = {
+                            Text(
+                                text = "${acc.accountName} ${com.example.core.model.CashBankConstants.maskAccountNumber(acc.accountNumber)}",
+                                fontSize = 12.sp,
+                                maxLines = 1
+                            )
+                        },
+                        colors = vanijyaFilterChipColors(),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 44.dp)
+                            .testTag("payment_bank_chip_${acc.id}")
+                    )
+                }
+            }
+        }
+
         Spacer(modifier = Modifier.height(10.dp))
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
         Spacer(modifier = Modifier.height(10.dp))
@@ -2720,34 +3019,30 @@ fun StickyTotalBar(
     val formattedTotal = if (hideAmounts) "₹••••" else Money(grandTotalPaise).formatIndian(decimals = decimals)
     val ctaText = stickySaveButtonLabel(docType, formattedTotal)
 
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+    BottomActionBar(
+        modifier = modifier,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.97f),
         contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = 10.dp,
         shadowElevation = 14.dp,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        modifier = modifier
-            .fillMaxWidth()
-            .border(
-                width = 1.dp,
-                color = glass.borderGradientStart,
-                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-            )
-            .testTag("builder_bottom_action_bar")
+        topPadding = 8.dp,
+        bottomPadding = 12.dp,
+        horizontalPadding = 16.dp,
+        includeImeInsets = true,
+        testTag = "builder_bottom_action_bar"
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Left: Total & Balance Due in Tabular Numerals
-            Column(modifier = Modifier.weight(0.95f)) {
+            Column(modifier = Modifier.weight(0.85f)) {
                 Text(
                     text = "Total $formattedTotal",
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 16.sp,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         fontFeatureSettings = "tnum"
                     ),
@@ -2760,7 +3055,7 @@ fun StickyTotalBar(
                     Text(
                         text = "Balance $formattedBalance",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 12.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             fontFeatureSettings = "tnum"
                         ),
@@ -2773,28 +3068,29 @@ fun StickyTotalBar(
                         text = SalesDocTypes.displayLabel(docType),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
-
             // Right: Primary Save CTA Button + [v] Dropdown Menu Button
             Row(
+                modifier = Modifier.weight(1.15f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
             ) {
                 Button(
                     onClick = onPrimarySave,
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = VioletPrimary,
-                        contentColor = Color.White
+                        contentColor = BrandOnDarkSurface
                     ),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                     modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 52.dp)
                         .testTag("builder_save_btn")
                 ) {
                     Text(
@@ -2805,6 +3101,7 @@ fun StickyTotalBar(
                             fontFeatureSettings = "tnum"
                         ),
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -2815,7 +3112,7 @@ fun StickyTotalBar(
                         shape = RoundedCornerShape(14.dp),
                         contentPadding = PaddingValues(0.dp),
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(52.dp)
                             .testTag("builder_more_btn")
                     ) {
                         Icon(

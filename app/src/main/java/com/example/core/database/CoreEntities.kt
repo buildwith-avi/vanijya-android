@@ -15,6 +15,7 @@ data class CompanyEntity(
     @ColumnInfo(name = "company_id") val companyId: String,
     @ColumnInfo(name = "business_name") val businessName: String,
     @ColumnInfo(name = "legal_name") val legalName: String = "",
+    @ColumnInfo(name = "owner_name") val ownerName: String = "",
     @ColumnInfo(name = "logo_uri") val logoUri: String = "",
     @ColumnInfo(name = "address") val address: String = "",
     @ColumnInfo(name = "phone") val phone: String = "",

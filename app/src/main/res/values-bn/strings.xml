@@ -1,0 +1,233 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">বাণিজ্য (Vanijya)</string>
+    <string name="app_tagline">আপনার ব্যবসা, আপনার পকেটে। সম্পূর্ণ অফলাইন।</string>
+    <string name="badge_offline_encrypted">১০০% অফলাইন • AES-256 সুরক্ষিত</string>
+
+    <!-- Onboarding & Welcome -->
+    <string name="welcome_headline">স্মার্ট জিএসটি বিলিং, স্টক, খাতা ও স্টাফ পে-রোল</string>
+    <string name="welcome_subtitle">এক মিনিটের মধ্যে আপনার সুরক্ষিত ব্যবসায়িক ভল্ট তৈরি করুন, অথবা একটি .vbk ব্যাকআপ ফাইল থেকে সব হিসাব রিস্টোর করুন।</string>
+    <string name="welcome_setup_new_business">নতুন ব্যবসা শুরু করুন</string>
+    <string name="welcome_restore_from_backup">ব্যাকআপ থেকে রিস্টোর করুন</string>
+    <string name="welcome_offline_footer">সম্পূর্ণ অফলাইনে কাজ করে। আপনার তথ্য আপনার ফোনেই সুরক্ষিত থাকে।</string>
+    <string name="restore_screen_title">ব্যাকআপ থেকে রিস্টোর</string>
+    <string name="restore_screen_subtitle">আপনার এনক্রিপ্টেড .vbk ব্যাকআপ ফাইল বেছে নিন এবং সব কোম্পানি, ইনভয়েস, পার্টি, স্টক ও পে-রোল অফলাইনে রিস্টোর করুন।</string>
+    <string name="restore_pick_file">.vbk ব্যাকআপ ফাইল বেছে নিন</string>
+    <string name="restore_confirm_action">রিস্টোর করুন ও বাণিজ্য খুলুন</string>
+    <string name="onboarding_step_language">ভাষা নির্বাচন করুন</string>
+    <string name="onboarding_step_business">ব্যবসার প্রোফাইল</string>
+    <string name="onboarding_step_gst">জিএসটি ও হিসাব পদ্ধতি</string>
+    <string name="onboarding_step_security">অ্যাপ লক ও নিরাপত্তা</string>
+    <string name="onboarding_continue">এগিয়ে যান</string>
+    <string name="onboarding_back">পিছনে</string>
+    <string name="onboarding_finish">বাণিজ্য চালু করুন</string>
+
+    <!-- 5 Bottom Navigation Tabs -->
+    <string name="nav_dashboard">ড্যাশবোর্ড</string>
+    <string name="nav_billing">বিলিং</string>
+    <string name="nav_home">ড্যাশবোর্ড</string>
+    <string name="nav_parties">পার্টি</string>
+    <string name="nav_staff">স্টাফ</string>
+    <string name="nav_stock">স্টক</string>
+    <string name="nav_quick_add">সব কাজ</string>
+    <string name="nav_items">পণ্য</string>
+    <string name="nav_reports">রিপোর্ট</string>
+    <string name="nav_more">আরও</string>
+    <string name="nav_settings">সেটিংস</string>
+    <string name="action_back">ফিরে যান</string>
+    <string name="coming_soon_badge">শীঘ্রই আসছে</string>
+    <string name="coming_soon_subtitle">এই মডিউলটি আপনার এনক্রিপ্টেড লোকাল ডেটাবেসের সাথে সরাসরি যুক্ত।</string>
+
+    <!-- Top Bar Avatar Dropdown / Sheet Actions -->
+    <string name="avatar_switch_firm">প্রতিষ্ঠান বদলান</string>
+    <string name="avatar_switch_user">ব্যবহারকারী বদলান</string>
+    <string name="avatar_settings">সেটিংস</string>
+    <string name="avatar_backup_restore">ব্যাকআপ ও রিস্টোর</string>
+    <string name="avatar_lock_now">এখনই অ্যাপ লক করুন</string>
+    <string name="avatar_help">সহায়তা</string>
+    <string name="avatar_about">অ্যাপ সম্পর্কে</string>
+
+    <!-- Staff Tab -->
+    <string name="staff_title">স্টাফ ও পে-রোল</string>
+    <string name="staff_tab_today">আজ</string>
+    <string name="staff_tab_employees">কর্মচারী</string>
+    <string name="staff_tab_payroll">পে-রোল</string>
+    <string name="staff_tab_advances">অগ্রিম</string>
+    <string name="staff_status_present">উপস্থিত</string>
+    <string name="staff_status_absent">অনুপস্থিত</string>
+    <string name="staff_status_half_day">অর্ধ-দিবস</string>
+    <string name="staff_status_leave">ছুটি</string>
+    <string name="staff_status_late">দেরি</string>
+    <string name="staff_mark_all_present">সবাইকে উপস্থিত চিহ্নিত করুন</string>
+    <string name="staff_add_employee">কর্মচারী যোগ করুন</string>
+    <string name="staff_run_payroll">পে-রোল চালান</string>
+
+    <!-- More & All Features -->
+    <string name="more_sales">বিক্রয়</string>
+    <string name="more_purchases">ক্রয়</string>
+    <string name="more_cash_bank">নগদ ও ব্যাংক</string>
+    <string name="more_expenses">খরচ</string>
+    <string name="more_staff_payroll">স্টাফ ও পে-রোল</string>
+    <string name="more_gst">জিএসটি</string>
+    <string name="more_reports">রিপোর্ট</string>
+    <string name="more_backup">ব্যাকআপ ও রিস্টোর</string>
+    <string name="more_settings">সেটিংস</string>
+    <string name="feature_items_stock">পণ্য ও স্টক</string>
+    <string name="feature_day_book">ডে বুক</string>
+    <string name="feature_import_export">ইমপোর্ট / এক্সপোর্ট</string>
+
+    <!-- Dashboard -->
+    <string name="switch_firm">প্রতিষ্ঠান বদলান</string>
+    <string name="total_cash">মোট নগদ</string>
+    <string name="total_bank_balance">মোট ব্যাংক ব্যালেন্স</string>
+    <string name="to_collect">পাওনা আছে</string>
+    <string name="to_pay">দেনা আছে</string>
+    <string name="remind_button">রিমাইন্ডার</string>
+    <string name="quick_sale">বিক্রয়</string>
+    <string name="quick_purchase">ক্রয়</string>
+    <string name="quick_quotation">কোটেশন</string>
+    <string name="quick_more">আরও</string>
+    <string name="action_mark_attendance">উপস্থিতি নথিভুক্ত করুন</string>
+    <string name="stock_summary_title">স্টক সারাংশ</string>
+    <string name="stock_value_label">স্টকের মূল্য</string>
+    <string name="stock_low_count_label">কম স্টক</string>
+    <string name="stock_expiring_count_label">মেয়াদোত্তীর্ণ হচ্ছে</string>
+    <string name="all_actions_title">সব কাজ</string>
+    <string name="all_features_title">সব সুবিধা</string>
+    <string name="recent_activity_title">সাম্প্রতিক কার্যকলাপ</string>
+    <string name="alerts_strip_title">ব্যবসার সতর্কতা</string>
+
+    <string name="greeting_morning">সুপ্রভাত</string>
+    <string name="greeting_afternoon">নমস্কার</string>
+    <string name="greeting_evening">শুভ সন্ধ্যা</string>
+    <string name="you_will_get">পাওনা আছে</string>
+    <string name="you_will_pay">দেনা আছে</string>
+    <string name="todays_sales">বিক্রয়</string>
+    <string name="todays_purchases">ক্রয়</string>
+    <string name="todays_expenses">খরচ</string>
+    <string name="todays_profit">লাভ</string>
+    <string name="cash_in_hand">মোট নগদ</string>
+    <string name="bank_balance">মোট ব্যাংক ব্যালেন্স</string>
+    <string name="sales_sparkline_title">৭-দিনের বিক্রয় প্রবণতা</string>
+    <string name="low_stock_alerts">কম স্টক</string>
+    <string name="overdue_invoices">বকেয়া ইনভয়েস</string>
+    <string name="staff_attendance">আজকের স্টাফ উপস্থিতি</string>
+    <string name="recent_transactions">সাম্প্রতিক লেনদেন</string>
+    <string name="backup_health_title">অফলাইন ভল্ট ও ব্যাকআপ অবস্থা</string>
+
+    <!-- Lock Screen -->
+    <string name="lock_title">বাণিজ্য ভল্ট আনলক করুন</string>
+    <string name="lock_subtitle">আপনার ৬-অঙ্কের পিন দিন বা ফিঙ্গারপ্রিন্ট ব্যবহার করুন</string>
+    <string name="unlock_biometric">ফিঙ্গারপ্রিন্ট / বায়োমেট্রিক ব্যবহার করুন</string>
+    <string name="pin_error_invalid">ভুল ৬-অঙ্কের পিন। আবার চেষ্টা করুন।</string>
+
+    <!-- Settings Screen Sections & Appearance / Language -->
+    <string name="settings_title">সেটিংস</string>
+    <string name="settings_subtitle">থিম, ভাষা, ব্যবসার প্রোফাইল, বিলিং, নিরাপত্তা ও ব্যবহারকারী পরিচালনা করুন</string>
+    <string name="settings_sec_appearance">১. রূপ ও থিম</string>
+    <string name="settings_theme_system">সিস্টেম</string>
+    <string name="settings_theme_light">লাইট</string>
+    <string name="settings_theme_dark">ডার্ক</string>
+    <string name="settings_theme_amoled">AMOLED</string>
+    <string name="settings_appearance_title">রূপ ও থিম</string>
+    <string name="settings_theme_mode">থিম মোড</string>
+    <string name="settings_app_theme">অ্যাপ থিম</string>
+    <string name="settings_app_theme_helper">সব স্ক্রিন ও ডায়ালগে সঙ্গে সঙ্গে প্রয়োগ হয়</string>
+    <string name="theme_system">সিস্টেম</string>
+    <string name="theme_light">লাইট</string>
+    <string name="theme_dark">ডার্ক</string>
+    <string name="theme_amoled">AMOLED</string>
+    <string name="settings_visual_comfort">পারফরম্যান্স ও চোখের আরাম</string>
+    <string name="settings_reduce_glass_title">গ্লাস ইফেক্ট কমান</string>
+    <string name="settings_reduce_glass_helper">মসৃণ পারফরম্যান্স, ব্যাটারি সাশ্রয় এবং স্পষ্ট পড়ার জন্য ব্যাকগ্রাউন্ড ব্লার বন্ধ করে</string>
+    <string name="settings_sec_language">২. ভাষা</string>
+    <string name="settings_language_title">ভাষা</string>
+    <string name="settings_display_language">প্রদর্শনের ভাষা</string>
+    <string name="settings_interface_language">ইন্টারফেস ভাষা</string>
+    <string name="settings_language_helper">ইংরেজি, হিন্দি এবং বাংলায় সম্পূর্ণ অফলাইন সমর্থন</string>
+    <string name="settings_regional_languages_title">অন্যান্য ভারতীয় ভাষা</string>
+    <string name="settings_more_indian_languages">আঞ্চলিক ভাষা প্যাক</string>
+    <string name="settings_regional_languages_helper">গুজরাটি, মারাঠি, তামিল, তেলুগু এবং কন্নড়ের রিসোর্স কাঠামো প্রস্তুত</string>
+    <string name="settings_lang_english">English (ইংরেজি)</string>
+    <string name="settings_lang_hindi">हिन्दी (হিন্দি)</string>
+    <string name="settings_lang_bengali">বাংলা (Bengali)</string>
+    <string name="settings_sec_business_profile">৩. ব্যবসার প্রোফাইল</string>
+    <string name="settings_save_business">প্রোফাইল সংরক্ষণ করুন</string>
+    <string name="settings_sec_invoice">৪. ইনভয়েস সেটিংস</string>
+    <string name="settings_save_invoice">ইনভয়েস সেটিংস সংরক্ষণ করুন</string>
+    <string name="settings_sec_numbers_format">৫. সংখ্যা ও ফরম্যাট</string>
+    <string name="settings_rounding_nearest">নিকটতম</string>
+    <string name="settings_rounding_up">উপরে</string>
+    <string name="settings_rounding_down">নিচে</string>
+    <string name="settings_sec_security">৬. নিরাপত্তা</string>
+    <string name="settings_change_pin">৬-অঙ্কের পিন বদলান</string>
+    <string name="settings_sec_users_roles">৭. ব্যবহারকারী ও ভূমিকা</string>
+    <string name="settings_add_user">নতুন লোকাল ব্যবহারকারী যোগ করুন</string>
+    <string name="settings_sec_businesses">৮. প্রতিষ্ঠান</string>
+    <string name="settings_add_business">নতুন প্রতিষ্ঠান যোগ করুন</string>
+    <string name="settings_sec_data">৯. ডেটা ব্যবস্থাপনা</string>
+    <string name="settings_backup_restore">ব্যাকআপ ও রিস্টোর (.vbk)</string>
+    <string name="settings_reset_app">অ্যাপ রিসেট করুন</string>
+    <string name="settings_sec_about">১০. অ্যাপ সম্পর্কে</string>
+    <string name="settings_works_offline">সম্পূর্ণ অফলাইনে কাজ করে</string>
+    <string name="settings_privacy_note">১০০% স্থানীয় গোপনীয়তার নিশ্চয়তা: বাণিজ্যে কোনো ইন্টারনেট অনুমতি নেই। আপনার সব হিসাব, জিএসটি ও পে-রোল ডেটা SQLCipher 256-bit AES দ্বারা আপনার ফোনেই এনক্রিপ্টেড থাকে।</string>
+
+    <!-- Common Actions, Dialogs, Statuses, PDF & Backup -->
+    <string name="action_save">সংরক্ষণ</string>
+    <string name="action_cancel">বাতিল</string>
+    <string name="action_delete">মুছুন</string>
+    <string name="action_edit">সম্পাদনা</string>
+    <string name="action_share">শেয়ার করুন</string>
+    <string name="action_print">প্রিন্ট করুন</string>
+    <string name="action_download">ডাউনলোড</string>
+    <string name="action_search">খুঁজুন</string>
+    <string name="action_clear">মুছে ফেলুন</string>
+    <string name="action_apply">প্রয়োগ করুন</string>
+    <string name="action_close">বন্ধ করুন</string>
+    <string name="status_paid">পরিশোধিত</string>
+    <string name="status_partial">আংশিক</string>
+    <string name="status_unpaid">অপরিশোধিত</string>
+    <string name="status_overdue">মেয়াদ উত্তীর্ণ</string>
+    <string name="status_draft">খসড়া</string>
+    <string name="status_cancelled">বাতিল</string>
+    <string name="status_pending">বাকি</string>
+    <string name="status_completed">সম্পন্ন</string>
+    <string name="billing_title">বিলিং</string>
+    <string name="billing_new_sale">নতুন বিক্রয়</string>
+    <string name="billing_new_purchase">নতুন ক্রয়</string>
+    <string name="billing_new_quotation">নতুন কোটেশন</string>
+    <string name="billing_new_payment">নতুন পেমেন্ট</string>
+    <string name="parties_title">পার্টি</string>
+    <string name="parties_add">পার্টি যোগ করুন</string>
+    <string name="stock_title">স্টক ও পণ্য</string>
+    <string name="stock_add_item">পণ্য যোগ করুন</string>
+    <string name="gst_hub_title">জিএসটি হাব</string>
+    <string name="tax_hub_title">ট্যাক্স ও ITR হাব</string>
+    <string name="backup_now_action">এখনই ব্যাকআপ নিন</string>
+    <string name="backup_restore_action">ব্যাকআপ থেকে রিস্টোর</string>
+    <string name="backup_status_safe">নিরাপদ</string>
+    <string name="backup_status_due">ব্যাকআপ বাকি</string>
+    <string name="backup_status_never">কখনো ব্যাকআপ নেওয়া হয়নি</string>
+    <string name="snackbar_saved">সংরক্ষিত হয়েছে</string>
+    <string name="pdf_preview_title">PDF প্রিভিউ</string>
+    <string name="pdf_share_as_image">ছবি শেয়ার করুন</string>
+    <string name="pdf_thermal_print">থার্মাল প্রিন্ট</string>
+    <string name="validation_required_field">এই ঘরটি পূরণ করা আবশ্যক</string>
+    <string name="language_self_name">বাংলা (Bengali)</string>
+
+    <!-- অ্যাপ শর্টকাট ও হোম-স্ক্রিন উইজেট -->
+    <string name="shortcut_new_sale_short">নতুন বিক্রয়</string>
+    <string name="shortcut_new_sale_long">নতুন বিক্রয় চালান তৈরি করুন</string>
+    <string name="shortcut_add_expense_short">খরচ যোগ করুন</string>
+    <string name="shortcut_add_expense_long">ব্যবসায়িক খরচ লিখুন</string>
+    <string name="shortcut_scan_barcode_short">বারকোড স্ক্যান</string>
+    <string name="shortcut_scan_barcode_long">পণ্যের বারকোড স্ক্যান করুন</string>
+    <string name="shortcut_mark_attendance_short">হাজিরা</string>
+    <string name="shortcut_mark_attendance_long">কর্মী হাজিরা দিন</string>
+    <string name="widget_summary_title">বাণিজ্য আজকের সারাংশ</string>
+    <string name="widget_summary_description">আজকের বিক্রয় ও নগদ ব্যালেন্স (অফলাইন)</string>
+    <string name="widget_today_sales_label">আজকের বিক্রয়</string>
+    <string name="widget_cash_balance_label">নগদ ব্যালেন্স</string>
+    <string name="widget_quick_add_title">বাণিজ্য দ্রুত যোগ</string>
+    <string name="widget_quick_add_description">বিক্রয়, খরচ ও হাজিরার দ্রুত শর্টকাট</string>
+</resources>

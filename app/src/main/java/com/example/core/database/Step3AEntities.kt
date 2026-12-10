@@ -30,7 +30,11 @@ import androidx.room.PrimaryKey
         Index("party_id"),
         Index("txn_date"),
         Index("status"),
-        Index("is_deleted")
+        Index("is_deleted"),
+        Index(value = ["company_id", "is_deleted", "txn_date", "created_at"], name = "idx_txn_billing_page"),
+        Index(value = ["company_id", "is_deleted", "doc_type", "txn_date"], name = "idx_txn_type_date"),
+        Index(value = ["company_id", "is_deleted", "party_id", "txn_date"], name = "idx_txn_party_date"),
+        Index(value = ["company_id", "is_deleted", "status", "txn_date"], name = "idx_txn_status_date")
     ]
 )
 data class TxnEntity(
@@ -85,6 +89,12 @@ data class TxnEntity(
     @ColumnInfo(name = "warehouse_id") val warehouseId: String = "",
     @ColumnInfo(name = "warehouse_name") val warehouseName: String = "Main Godown",
     @ColumnInfo(name = "recurring_template_id") val recurringTemplateId: String = "",
+    @ColumnInfo(name = "supplier_bill_no", defaultValue = "") val supplierBillNo: String = "",
+    @ColumnInfo(name = "supplier_bill_date", defaultValue = "0") val supplierBillDate: Long = 0L,
+    @ColumnInfo(name = "itc_eligible", defaultValue = "1") val itcEligible: Boolean = true,
+    @ColumnInfo(name = "landed_cost_mode", defaultValue = "BY_VALUE") val landedCostMode: String = "BY_VALUE",
+    @ColumnInfo(name = "bill_photo_uri", defaultValue = "") val billPhotoUri: String = "",
+    @ColumnInfo(name = "sold_by", defaultValue = "") val soldBy: String = "",
     @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
     @ColumnInfo(name = "updated_at") val updatedAt: Long = System.currentTimeMillis(),
     @ColumnInfo(name = "is_deleted") val isDeleted: Boolean = false
@@ -97,7 +107,9 @@ data class TxnEntity(
         Index("txn_id"),
         Index("item_id"),
         Index("hsn_sac_code"),
-        Index("is_deleted")
+        Index("is_deleted"),
+        Index(value = ["company_id", "txn_id", "is_deleted"], name = "idx_txn_line_txn"),
+        Index(value = ["company_id", "item_id", "is_deleted"], name = "idx_txn_line_item")
     ]
 )
 data class TxnLineEntity(
@@ -130,6 +142,11 @@ data class TxnLineEntity(
     @ColumnInfo(name = "igst_paise") val igstPaise: Long = 0L,
     @ColumnInfo(name = "cess_paise") val cessPaise: Long = 0L,
     @ColumnInfo(name = "line_total_paise") val lineTotalPaise: Long = 0L,
+    @ColumnInfo(name = "itc_eligible", defaultValue = "1") val itcEligible: Boolean = true,
+    @ColumnInfo(name = "landed_cost_paise", defaultValue = "0") val landedCostPaise: Long = 0L,
+    @ColumnInfo(name = "mfg_date", defaultValue = "0") val mfgDate: Long = 0L,
+    @ColumnInfo(name = "expiry_date", defaultValue = "0") val expiryDate: Long = 0L,
+    @ColumnInfo(name = "mrp_paise", defaultValue = "0") val mrpPaise: Long = 0L,
     @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
     @ColumnInfo(name = "updated_at") val updatedAt: Long = System.currentTimeMillis(),
     @ColumnInfo(name = "is_deleted") val isDeleted: Boolean = false
@@ -221,7 +238,8 @@ data class TxnLinkEntity(
         Index("party_id"),
         Index("payment_date"),
         Index("status"),
-        Index("is_deleted")
+        Index("is_deleted"),
+        Index(value = ["company_id", "is_deleted", "payment_date"], name = "idx_payment_company_date")
     ]
 )
 data class PaymentEntity(
@@ -240,6 +258,8 @@ data class PaymentEntity(
     @ColumnInfo(name = "modes_split_json") val modesSplitJson: String = "",
     @ColumnInfo(name = "reference_no") val referenceNo: String = "",
     @ColumnInfo(name = "cheque_id") val chequeId: String = "",
+    @ColumnInfo(name = "bank_account_id") val bankAccountId: String = "",
+    @ColumnInfo(name = "bank_account_name") val bankAccountName: String = "",
     @ColumnInfo(name = "status") val status: String = "Paid",
     @ColumnInfo(name = "notes") val notes: String = "",
     @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
@@ -300,6 +320,7 @@ data class ChequeEntity(
     @ColumnInfo(name = "cleared_or_bounced_date") val clearedOrBouncedDate: Long = 0L,
     @ColumnInfo(name = "bounce_charges_paise") val bounceChargesPaise: Long = 0L,
     @ColumnInfo(name = "bounce_reason") val bounceReason: String = "",
+    @ColumnInfo(name = "bank_account_id") val bankAccountId: String = "",
     @ColumnInfo(name = "notes") val notes: String = "",
     @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
     @ColumnInfo(name = "updated_at") val updatedAt: Long = System.currentTimeMillis(),
@@ -342,6 +363,14 @@ data class RecurringTemplateEntity(
     @ColumnInfo(name = "auto_notify") val autoNotify: Boolean = true,
     @ColumnInfo(name = "is_active") val isActive: Boolean = true,
     @ColumnInfo(name = "notes") val notes: String = "",
+    @ColumnInfo(name = "category_id", defaultValue = "") val categoryId: String = "",
+    @ColumnInfo(name = "category_name", defaultValue = "") val categoryName: String = "",
+    @ColumnInfo(name = "payment_mode", defaultValue = "'CASH'") val paymentMode: String = "CASH",
+    @ColumnInfo(name = "bank_account_id", defaultValue = "") val bankAccountId: String = "",
+    @ColumnInfo(name = "bank_account_name", defaultValue = "") val bankAccountName: String = "",
+    @ColumnInfo(name = "posting_mode", defaultValue = "'ASK_ME'") val postingMode: String = "ASK_ME",
+    @ColumnInfo(name = "is_gst_enabled", defaultValue = "0") val isGstEnabled: Boolean = false,
+    @ColumnInfo(name = "itc_eligible", defaultValue = "0") val itcEligible: Boolean = false,
     @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
     @ColumnInfo(name = "updated_at") val updatedAt: Long = System.currentTimeMillis(),
     @ColumnInfo(name = "is_deleted") val isDeleted: Boolean = false

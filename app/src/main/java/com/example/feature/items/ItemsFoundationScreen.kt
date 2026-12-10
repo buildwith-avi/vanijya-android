@@ -22,9 +22,12 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,14 +43,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.Factory
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PriceChange
@@ -102,20 +108,33 @@ import com.example.core.database.ItemSerialEntity
 import com.example.core.database.ItemUnitEntity
 import com.example.core.database.ItemVariantEntity
 import com.example.core.database.StockAdjustmentEntity
+import com.example.core.database.StockCostLayerEntity
 import com.example.core.database.StockLedgerEntity
 import com.example.core.database.StockTransferEntity
+import com.example.core.database.TxnEntity
+import com.example.core.database.TxnLineEntity
 import com.example.core.database.UnitConversionEntity
 import com.example.core.database.WarehouseEntity
 import com.example.core.designsystem.AmountText
+import com.example.core.designsystem.FilterBar
+import com.example.core.designsystem.FilterOption
+import com.example.core.designsystem.FilterSheet
+import com.example.core.designsystem.FilterSpec
 import com.example.core.designsystem.GlassCard
 import com.example.core.designsystem.GlassFullScreenEditor
 import com.example.core.designsystem.GlassSheet
 import com.example.core.designsystem.GlassSubScreen
+import com.example.core.designsystem.LocalVanijyaSnackbar
 import com.example.core.designsystem.SectionHeader
 import com.example.core.designsystem.SegmentedTabs
+import com.example.core.designsystem.StatusChip
+import com.example.core.designsystem.vanijyaFabInsets
 import com.example.core.designsystem.VanijyaButton
 import com.example.core.designsystem.VanijyaEmptyState
 import com.example.core.designsystem.VanijyaExtendedFab
+import com.example.core.designsystem.VanijyaSnackbarHost
+import com.example.core.designsystem.VanijyaSnackbarType
+import com.example.core.designsystem.rememberVanijyaSnackbarController
 import com.example.core.designsystem.vanijyaFilterChipColors
 import com.example.core.designsystem.vanijyaSwitchColors
 import com.example.core.designsystem.vanijyaTextFieldColors
@@ -123,7 +142,10 @@ import com.example.core.model.BarcodeAndImageHelper
 import com.example.core.model.BundledHsnDirectoryLoader
 import com.example.core.model.ItemImportPreviewRow
 import com.example.core.model.Money
+import com.example.core.model.SalesDocTypes
+import com.example.core.model.StockCostingMethod
 import com.example.core.model.StockLedgerCalculator
+import com.example.core.model.StockValuationEngine
 import com.example.core.model.VanijyaCsvPorters
 import com.example.core.model.VanijyaPdfExporter
 import com.example.ui.theme.AmberSale
@@ -144,47 +166,99 @@ enum class ItemsLaunchAction {
     NONE,
     ADD_ITEM,
     STOCK_ADJUSTMENT,
+    STOCK_TRANSFER,
     SCAN_BARCODE,
-    IMPORT_EXPORT
+    IMPORT_EXPORT,
+    LOW_STOCK,
+    EXPIRING
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun ItemsFoundationScreen(
-    hsnMasterList: List<HsnMasterEntity> = emptyList(),
-    hideAmounts: Boolean = false,
-    decimals: Int = 2,
-    activeCompany: CompanyEntity? = null,
-    itemsList: List<ItemEntity> = emptyList(),
-    categoriesList: List<ItemCategoryEntity> = emptyList(),
-    unitsList: List<ItemUnitEntity> = emptyList(),
-    conversionsList: List<UnitConversionEntity> = emptyList(),
-    batchesList: List<ItemBatchEntity> = emptyList(),
-    serialsList: List<ItemSerialEntity> = emptyList(),
-    variantsList: List<ItemVariantEntity> = emptyList(),
-    warehousesList: List<WarehouseEntity> = emptyList(),
-    stockLedgerList: List<StockLedgerEntity> = emptyList(),
-    bundlesList: List<ItemBundleEntity> = emptyList(),
-    initialSegmentIndex: Int = 0,
-    launchAction: ItemsLaunchAction = ItemsLaunchAction.NONE,
-    onConsumeLaunchAction: () -> Unit = {},
-    onBack: (() -> Unit)? = null,
-    onFullScreenEditorOpenChange: (Boolean) -> Unit = {},
-    reselectTrigger: Int = 0,
-    onSaveItem: (
+data class ItemsScreenData(
+    val hsnMasterList: List<HsnMasterEntity> = emptyList(),
+    val activeCompany: CompanyEntity? = null,
+    val itemsList: List<ItemEntity> = emptyList(),
+    val categoriesList: List<ItemCategoryEntity> = emptyList(),
+    val unitsList: List<ItemUnitEntity> = emptyList(),
+    val conversionsList: List<UnitConversionEntity> = emptyList(),
+    val batchesList: List<ItemBatchEntity> = emptyList(),
+    val serialsList: List<ItemSerialEntity> = emptyList(),
+    val variantsList: List<ItemVariantEntity> = emptyList(),
+    val warehousesList: List<WarehouseEntity> = emptyList(),
+    val stockLedgerList: List<StockLedgerEntity> = emptyList(),
+    val bundlesList: List<ItemBundleEntity> = emptyList(),
+    val transactions: List<TxnEntity> = emptyList(),
+    val txnLines: List<TxnLineEntity> = emptyList(),
+    val stockCostLayers: List<StockCostLayerEntity> = emptyList(),
+    val stockCostingMethod: StockCostingMethod = StockCostingMethod.WEIGHTED_AVERAGE
+)
+
+data class ItemsScreenCallbacks(
+    val onConsumeLaunchAction: () -> Unit = {},
+    val onBack: (() -> Unit)? = null,
+    val onFullScreenEditorOpenChange: (Boolean) -> Unit = {},
+    val onSaveItem: (
         ItemEntity,
         ItemBatchEntity?,
         List<ItemVariantEntity>,
         List<ItemSerialEntity>,
         List<ItemBundleEntity>
     ) -> Unit = { _, _, _, _, _ -> },
-    onRecordStockAdjustment: (StockAdjustmentEntity) -> Unit = {},
-    onRecordStockTransfer: (StockTransferEntity) -> Unit = {},
-    onBulkUpdatePricesAndTax: (List<String>, Int, Int?, (Int) -> Unit) -> Unit = { _, _, _, cb -> cb(0) },
-    onBulkImportItems: (List<ItemImportPreviewRow>, (Int) -> Unit) -> Unit = { _, cb -> cb(0) },
-    onSaveCategory: (String, String) -> Unit = { _, _ -> },
-    onSaveWarehouse: (String, String, String, String, String) -> Unit = { _, _, _, _, _ -> }
+    val onRecordStockAdjustment: (StockAdjustmentEntity) -> Unit = {},
+    val onRecordStockTransfer: (StockTransferEntity) -> Unit = {},
+    val onBulkUpdatePricesAndTax: (List<String>, Int, Int?, (Int) -> Unit) -> Unit = { _, _, _, cb -> cb(0) },
+    val onBulkImportItems: (List<ItemImportPreviewRow>, (Int) -> Unit) -> Unit = { _, cb -> cb(0) },
+    val onSaveCategory: (String, String) -> Unit = { _, _ -> },
+    val onSaveWarehouse: (String, String, String, String, String) -> Unit = { _, _, _, _, _ -> },
+    val onOpenProduction: () -> Unit = {},
+    val onOpenBarcodeLabels: () -> Unit = {},
+    val onOpenDigitalCatalogue: () -> Unit = {}
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ItemsFoundationScreen(
+    data: ItemsScreenData = ItemsScreenData(),
+    callbacks: ItemsScreenCallbacks = ItemsScreenCallbacks(),
+    hideAmounts: Boolean = false,
+    decimals: Int = 2,
+    initialSegmentIndex: Int = 0,
+    launchAction: ItemsLaunchAction = ItemsLaunchAction.NONE,
+    reselectTrigger: Int = 0,
+    filterState: StockFilterState? = null,
+    onFilterStateChange: ((StockFilterState) -> Unit)? = null
 ) {
+    val rolePerms = com.example.core.model.LocalRolePermissions.current
+    val hsnMasterList = data.hsnMasterList
+    val activeCompany = data.activeCompany
+    val itemsList = data.itemsList
+    val categoriesList = data.categoriesList
+    val unitsList = data.unitsList
+    val conversionsList = data.conversionsList
+    val batchesList = data.batchesList
+    val serialsList = data.serialsList
+    val variantsList = data.variantsList
+    val warehousesList = data.warehousesList
+    val stockLedgerList = data.stockLedgerList
+    val bundlesList = data.bundlesList
+    val transactionsList = data.transactions
+    val txnLinesList = data.txnLines
+    val stockCostLayers = data.stockCostLayers
+    val stockCostingMethod = data.stockCostingMethod
+
+    val onConsumeLaunchAction = callbacks.onConsumeLaunchAction
+    val onBack = callbacks.onBack
+    val onFullScreenEditorOpenChange = callbacks.onFullScreenEditorOpenChange
+    val onSaveItem = callbacks.onSaveItem
+    val onRecordStockAdjustment = callbacks.onRecordStockAdjustment
+    val onRecordStockTransfer = callbacks.onRecordStockTransfer
+    val onBulkUpdatePricesAndTax = callbacks.onBulkUpdatePricesAndTax
+    val onBulkImportItems = callbacks.onBulkImportItems
+    val onSaveCategory = callbacks.onSaveCategory
+    val onSaveWarehouse = callbacks.onSaveWarehouse
+    val onOpenProduction = callbacks.onOpenProduction
+    val onOpenBarcodeLabels = callbacks.onOpenBarcodeLabels
+    val onOpenDigitalCatalogue = callbacks.onOpenDigitalCatalogue
+
     val context = LocalContext.current
     val glass = LocalVanijyaGlass.current
     val companyId = activeCompany?.id ?: "default_company"
@@ -226,11 +300,23 @@ fun ItemsFoundationScreen(
         else BundledHsnDirectoryLoader.loadFromAssets(context, companyId)
     }
 
-    val segments = remember { listOf("Items", "Categories", "Low Stock", "Expiring") }
-    var selectedSegment by rememberSaveable { mutableIntStateOf(initialSegmentIndex.coerceIn(0, 3)) }
-    var searchQuery by rememberSaveable { mutableStateOf("") }
-    var selectedWarehouseFilter by rememberSaveable { mutableStateOf("All Godowns") }
-    var selectedCategoryFilter by rememberSaveable { mutableStateOf("All") }
+    val segments = remember { listOf("Items", "Categories", "Movements") }
+    var localFilterState by remember {
+        mutableStateOf(StockFilterState(selectedSegment = initialSegmentIndex.coerceIn(0, 2)))
+    }
+    val activeFilterState = filterState ?: localFilterState
+    val updateFilterState: ((StockFilterState) -> StockFilterState) -> Unit = { transform ->
+        val next = transform(activeFilterState)
+        if (onFilterStateChange != null) onFilterStateChange(next) else localFilterState = next
+    }
+    val selectedSegment = activeFilterState.selectedSegment.coerceIn(0, 2)
+    val searchQuery = activeFilterState.searchQuery
+
+    val sharedSnackbar = LocalVanijyaSnackbar.current
+    val localSnackbar = rememberVanijyaSnackbarController()
+    val showFeedback: (String, VanijyaSnackbarType) -> Unit = { msg, type ->
+        (sharedSnackbar ?: localSnackbar).show(msg, type)
+    }
 
     var editingItem by remember { mutableStateOf<ItemEntity?>(null) }
     var showItemFormSheet by rememberSaveable { mutableStateOf(false) }
@@ -246,8 +332,8 @@ fun ItemsFoundationScreen(
     var showBulkImportExportSheet by rememberSaveable { mutableStateOf(false) }
     var showHsnDirectorySheet by rememberSaveable { mutableStateOf(false) }
     var showAddCategoryOrGodownSheet by rememberSaveable { mutableStateOf(false) }
+    var showFilterSheet by rememberSaveable { mutableStateOf(false) }
     var scannedBarcodeValue by rememberSaveable { mutableStateOf("") }
-    var feedbackBanner by rememberSaveable { mutableStateOf<String?>(null) }
 
     LaunchedEffect(showItemFormSheet) {
         onFullScreenEditorOpenChange(showItemFormSheet)
@@ -279,12 +365,24 @@ fun ItemsFoundationScreen(
                 showStockAdjustmentSheet = true
                 onConsumeLaunchAction()
             }
+            ItemsLaunchAction.STOCK_TRANSFER -> {
+                showGodownTransferSheet = true
+                onConsumeLaunchAction()
+            }
             ItemsLaunchAction.SCAN_BARCODE -> {
                 showBarcodeScannerSheet = true
                 onConsumeLaunchAction()
             }
             ItemsLaunchAction.IMPORT_EXPORT -> {
                 showBulkImportExportSheet = true
+                onConsumeLaunchAction()
+            }
+            ItemsLaunchAction.LOW_STOCK -> {
+                updateFilterState { it.copy(selectedSegment = 0, stockStatus = StockStatusFilter.LOW_STOCK) }
+                onConsumeLaunchAction()
+            }
+            ItemsLaunchAction.EXPIRING -> {
+                updateFilterState { it.copy(selectedSegment = 0, stockStatus = StockStatusFilter.EXPIRING_SOON) }
                 onConsumeLaunchAction()
             }
             ItemsLaunchAction.NONE -> Unit
@@ -295,25 +393,435 @@ fun ItemsFoundationScreen(
         StockLedgerCalculator.computeRealTimeStockMetrics(effectiveItems, batchesList)
     }
 
-    val warehouseNames = remember(warehousesList, effectiveItems) {
-        val fromWh = warehousesList.map { it.name }
-        val fromItems = effectiveItems.map { it.warehouseName }.filter { it.isNotBlank() }
-        listOf("All Godowns") + (fromWh + fromItems + listOf("Main Godown", "Retail Counter", "Cold Storage Annex")).distinct()
+    val valuationMap = remember(effectiveItems, stockCostLayers, stockCostingMethod) {
+        effectiveItems.associate { item ->
+            val layersForItem = stockCostLayers.filter { it.itemId == item.id }
+            item.id to StockValuationEngine.computeItemValuationPaise(
+                item = item,
+                activeLayers = layersForItem,
+                method = stockCostingMethod
+            )
+        }
     }
 
-    val filteredItems = remember(effectiveItems, searchQuery, selectedWarehouseFilter, selectedCategoryFilter) {
-        effectiveItems.filter { item ->
-            val matchesGodown = selectedWarehouseFilter == "All Godowns" ||
-                item.warehouseName.equals(selectedWarehouseFilter, ignoreCase = true)
-            val matchesCategory = selectedCategoryFilter == "All" ||
-                item.categoryName.equals(selectedCategoryFilter, ignoreCase = true)
-            val matchesQuery = searchQuery.isBlank() ||
-                item.name.contains(searchQuery, ignoreCase = true) ||
-                item.itemCode.contains(searchQuery, ignoreCase = true) ||
-                item.hsnSacCode.contains(searchQuery, ignoreCase = true) ||
-                item.barcode.contains(searchQuery, ignoreCase = true) ||
-                item.brand.contains(searchQuery, ignoreCase = true)
-            matchesGodown && matchesCategory && matchesQuery
+    val activeMethodTotalStockValue = remember(effectiveItems, valuationMap) {
+        val totalPaise = effectiveItems
+            .filter { it.itemType != "SERVICE" }
+            .sumOf { valuationMap[it.id] ?: 0L }
+        Money(totalPaise)
+    }
+
+    val nowMs = remember(effectiveItems, batchesList) { System.currentTimeMillis() }
+    val expiringSoonByItemId = remember(batchesList, nowMs) {
+        val horizon = nowMs + 30L * 86_400_000L
+        batchesList
+            .filter { it.availableQty > 0L && it.expiryDate in nowMs..horizon }
+            .groupBy { it.itemId }
+    }
+    val expiredByItemId = remember(batchesList, nowMs) {
+        batchesList
+            .filter { it.availableQty > 0L && it.expiryDate > 0L && it.expiryDate < nowMs }
+            .groupBy { it.itemId }
+    }
+
+    val statusCounts = remember(effectiveItems, expiringSoonByItemId, expiredByItemId) {
+        mapOf(
+            StockStatusFilter.ALL to effectiveItems.size,
+            StockStatusFilter.IN_STOCK to effectiveItems.count {
+                it.itemType == "SERVICE" || it.currentStockQty > it.minStockAlertQty
+            },
+            StockStatusFilter.LOW_STOCK to effectiveItems.count {
+                it.itemType != "SERVICE" && it.currentStockQty > 0L && it.currentStockQty <= it.minStockAlertQty
+            },
+            StockStatusFilter.OUT_OF_STOCK to effectiveItems.count {
+                it.itemType != "SERVICE" && it.currentStockQty == 0L
+            },
+            StockStatusFilter.EXPIRING_SOON to effectiveItems.count { it.id in expiringSoonByItemId },
+            StockStatusFilter.EXPIRED to effectiveItems.count { it.id in expiredByItemId },
+            StockStatusFilter.NEGATIVE_STOCK to effectiveItems.count {
+                it.itemType != "SERVICE" && it.currentStockQty < 0L
+            }
+        )
+    }
+
+    val allWarehouseNames = remember(warehousesList, effectiveItems, stockLedgerList) {
+        (warehousesList.map { it.name } +
+            effectiveItems.map { it.warehouseName } +
+            stockLedgerList.map { it.warehouseName } +
+            listOf("Main Godown", "Retail Counter", "Cold Storage Annex"))
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
+    }
+
+    val allCategoryNames = remember(categoriesList, effectiveItems) {
+        (categoriesList.map { it.name } + effectiveItems.map { it.categoryName })
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
+    }
+
+    val allBrandNames = remember(effectiveItems) {
+        effectiveItems.map { it.brand.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
+    }
+
+    val filteredItems = remember(
+        effectiveItems,
+        activeFilterState,
+        valuationMap,
+        expiringSoonByItemId,
+        expiredByItemId
+    ) {
+        val q = activeFilterState.searchQuery.trim()
+        val base = effectiveItems.filter { item ->
+            val matchesGodown = activeFilterState.selectedGodowns.isEmpty() ||
+                activeFilterState.selectedGodowns.any { it.equals(item.warehouseName, ignoreCase = true) }
+            val matchesCategory = activeFilterState.selectedCategories.isEmpty() ||
+                activeFilterState.selectedCategories.any { it.equals(item.categoryName, ignoreCase = true) }
+            val matchesBrand = activeFilterState.selectedBrands.isEmpty() ||
+                activeFilterState.selectedBrands.any { it.equals(item.brand, ignoreCase = true) }
+            val matchesTax = activeFilterState.selectedTaxRateBps == null ||
+                item.taxRateBps == activeFilterState.selectedTaxRateBps
+            val matchesStatus = when (activeFilterState.stockStatus) {
+                StockStatusFilter.ALL -> true
+                StockStatusFilter.IN_STOCK -> item.itemType == "SERVICE" || item.currentStockQty > item.minStockAlertQty
+                StockStatusFilter.LOW_STOCK -> item.itemType != "SERVICE" && item.currentStockQty > 0L && item.currentStockQty <= item.minStockAlertQty
+                StockStatusFilter.OUT_OF_STOCK -> item.itemType != "SERVICE" && item.currentStockQty == 0L
+                StockStatusFilter.EXPIRING_SOON -> item.id in expiringSoonByItemId
+                StockStatusFilter.EXPIRED -> item.id in expiredByItemId
+                StockStatusFilter.NEGATIVE_STOCK -> item.itemType != "SERVICE" && item.currentStockQty < 0L
+            }
+            val matchesQuery = q.isBlank() ||
+                item.name.contains(q, ignoreCase = true) ||
+                item.itemCode.contains(q, ignoreCase = true) ||
+                item.hsnSacCode.contains(q, ignoreCase = true) ||
+                item.barcode.contains(q, ignoreCase = true) ||
+                item.brand.contains(q, ignoreCase = true) ||
+                item.categoryName.contains(q, ignoreCase = true)
+            matchesGodown && matchesCategory && matchesBrand && matchesTax && matchesStatus && matchesQuery
+        }
+        when (activeFilterState.itemSort) {
+            StockItemSort.NAME_AZ -> base.sortedBy { it.name.lowercase(Locale.ENGLISH) }
+            StockItemSort.NAME_ZA -> base.sortedByDescending { it.name.lowercase(Locale.ENGLISH) }
+            StockItemSort.STOCK_HIGH_LOW -> base.sortedByDescending { it.currentStockQty }
+            StockItemSort.STOCK_LOW_HIGH -> base.sortedBy { it.currentStockQty }
+            StockItemSort.VALUE_HIGH_LOW -> base.sortedByDescending { valuationMap[it.id] ?: 0L }
+            StockItemSort.RECENTLY_UPDATED -> base.sortedByDescending { it.updatedAt }
+        }
+    }
+
+    val filteredItemsValue = remember(filteredItems, valuationMap) {
+        Money(filteredItems.filter { it.itemType != "SERVICE" }.sumOf { valuationMap[it.id] ?: 0L })
+    }
+
+    val filteredCategoryEntries = remember(
+        effectiveItems,
+        categoriesList,
+        activeFilterState.searchQuery,
+        activeFilterState.categorySort,
+        activeFilterState.categoryStatus,
+        valuationMap
+    ) {
+        val grouped = effectiveItems.groupBy { it.categoryName.ifBlank { "General" } }
+        val names = (categoriesList.map { it.name.ifBlank { "General" } } + grouped.keys).distinct()
+        val q = activeFilterState.searchQuery.trim()
+        val rows = names.map { name ->
+            val catItems = grouped[name].orEmpty()
+            val valuePaise = catItems.filter { it.itemType != "SERVICE" }.sumOf { valuationMap[it.id] ?: 0L }
+            Triple(name, catItems, valuePaise)
+        }.filter { (name, catItems, _) ->
+            val matchesQuery = q.isBlank() || name.contains(q, ignoreCase = true)
+            val matchesStatus = when (activeFilterState.categoryStatus) {
+                CategoryStatusOption.ALL -> true
+                CategoryStatusOption.ACTIVE -> catItems.isNotEmpty()
+                CategoryStatusOption.EMPTY -> catItems.isEmpty()
+            }
+            matchesQuery && matchesStatus
+        }
+        when (activeFilterState.categorySort) {
+            CategorySortOption.NAME_AZ -> rows.sortedBy { it.first.lowercase(Locale.ENGLISH) }
+            CategorySortOption.NAME_ZA -> rows.sortedByDescending { it.first.lowercase(Locale.ENGLISH) }
+            CategorySortOption.MOST_ITEMS -> rows.sortedByDescending { it.second.size }
+            CategorySortOption.HIGHEST_VALUE -> rows.sortedByDescending { it.third }
+        }
+    }
+
+    val filteredMovements = remember(
+        stockLedgerList,
+        activeFilterState
+    ) {
+        val now = System.currentTimeMillis()
+        val customParser = SimpleDateFormat("dd/MM/yyyy", Locale.ENGLISH).apply { isLenient = false }
+        val (minDateMs, maxDateMs) = when (activeFilterState.movementDateRange) {
+            MovementDateRange.TODAY -> (now - 86_400_000L) to Long.MAX_VALUE
+            MovementDateRange.SEVEN_DAYS -> (now - 7L * 86_400_000L) to Long.MAX_VALUE
+            MovementDateRange.THIS_MONTH -> (now - 30L * 86_400_000L) to Long.MAX_VALUE
+            MovementDateRange.THIS_FY -> (now - 365L * 86_400_000L) to Long.MAX_VALUE
+            MovementDateRange.CUSTOM -> {
+                val start = runCatching {
+                    activeFilterState.customStartDateText.takeIf { it.isNotBlank() }?.let { customParser.parse(it)?.time }
+                }.getOrNull() ?: 0L
+                val end = runCatching {
+                    activeFilterState.customEndDateText.takeIf { it.isNotBlank() }?.let {
+                        (customParser.parse(it)?.time ?: Long.MAX_VALUE) + 86_399_999L
+                    }
+                }.getOrNull() ?: Long.MAX_VALUE
+                start to end
+            }
+            MovementDateRange.ALL -> 0L to Long.MAX_VALUE
+        }
+        val q = activeFilterState.searchQuery.trim()
+        stockLedgerList.filter { mov ->
+            val matchesDate = mov.movementDate in minDateMs..maxDateMs
+            val matchesGodown = activeFilterState.selectedMovementGodowns.isEmpty() ||
+                activeFilterState.selectedMovementGodowns.any { it.equals(mov.warehouseName, ignoreCase = true) }
+            val matchesItem = activeFilterState.selectedMovementItems.isEmpty() ||
+                mov.itemId in activeFilterState.selectedMovementItems
+            val movUpper = mov.movementType.uppercase(Locale.ENGLISH)
+            val matchesType = when (activeFilterState.movementType) {
+                MovementTypeOption.ALL -> true
+                MovementTypeOption.PURCHASE -> movUpper.contains("PURCHASE") && !movUpper.contains("RETURN")
+                MovementTypeOption.SALE -> (movUpper.contains("SALE") || movUpper.contains("INVOICE")) && !movUpper.contains("RETURN")
+                MovementTypeOption.RETURN -> movUpper.contains("RETURN") || movUpper.contains("NOTE")
+                MovementTypeOption.ADJUSTMENT -> movUpper.contains("ADJUST") || movUpper.contains("OPENING")
+                MovementTypeOption.TRANSFER -> movUpper.contains("TRANSFER")
+                MovementTypeOption.PRODUCTION -> movUpper.contains("PRODUCTION") || movUpper.contains("ASSEMBLY")
+            }
+            val matchesQuery = q.isBlank() ||
+                mov.itemName.contains(q, ignoreCase = true) ||
+                mov.voucherNumber.contains(q, ignoreCase = true) ||
+                mov.remarks.contains(q, ignoreCase = true) ||
+                mov.movementType.contains(q, ignoreCase = true)
+            matchesDate && matchesGodown && matchesItem && matchesType && matchesQuery
+        }.sortedByDescending { it.movementDate }
+    }
+
+    // Build reusable FilterSpecs for the active Stock tab
+    val itemsFilterSpecs = remember(
+        allCategoryNames,
+        allBrandNames,
+        allWarehouseNames,
+        effectiveItems,
+        statusCounts,
+        activeFilterState
+    ) {
+        val taxSlabs = listOf(0 to "0%", 500 to "5%", 1200 to "12%", 1800 to "18%", 2800 to "28%", 4000 to "40%")
+        listOf(
+            FilterSpec(
+                key = "stock_status",
+                label = "Stock status",
+                options = StockStatusFilter.entries.map { status ->
+                    val badgeTint = when (status) {
+                        StockStatusFilter.LOW_STOCK -> GoldPrimary
+                        StockStatusFilter.OUT_OF_STOCK, StockStatusFilter.EXPIRED, StockStatusFilter.NEGATIVE_STOCK -> CoralError
+                        StockStatusFilter.EXPIRING_SOON -> AmberSale
+                        StockStatusFilter.IN_STOCK -> EmeraldPrimary
+                        StockStatusFilter.ALL -> null
+                    }
+                    FilterOption(
+                        id = status.id,
+                        label = status.label,
+                        count = statusCounts[status] ?: 0,
+                        badgeColor = badgeTint
+                    )
+                },
+                selectedIds = setOf(activeFilterState.stockStatus.id),
+                multiSelect = false,
+                searchable = false,
+                defaultOptionId = StockStatusFilter.ALL.id,
+                testTag = "stock_filter_status"
+            ),
+            FilterSpec(
+                key = "category",
+                label = "Category",
+                options = allCategoryNames.map { cat ->
+                    FilterOption(
+                        id = cat,
+                        label = cat,
+                        count = effectiveItems.count { it.categoryName.equals(cat, ignoreCase = true) }
+                    )
+                },
+                selectedIds = activeFilterState.selectedCategories,
+                multiSelect = true,
+                searchable = true,
+                testTag = "stock_filter_category"
+            ),
+            FilterSpec(
+                key = "brand",
+                label = "Brand",
+                options = allBrandNames.map { br ->
+                    FilterOption(
+                        id = br,
+                        label = br,
+                        count = effectiveItems.count { it.brand.equals(br, ignoreCase = true) }
+                    )
+                },
+                selectedIds = activeFilterState.selectedBrands,
+                multiSelect = true,
+                searchable = true,
+                testTag = "stock_filter_brand"
+            ),
+            FilterSpec(
+                key = "godown",
+                label = "Godown",
+                options = allWarehouseNames.map { wh ->
+                    FilterOption(
+                        id = wh,
+                        label = wh,
+                        count = effectiveItems.count { it.warehouseName.equals(wh, ignoreCase = true) }
+                    )
+                },
+                selectedIds = activeFilterState.selectedGodowns,
+                multiSelect = true,
+                searchable = true,
+                testTag = "stock_filter_godown"
+            ),
+            FilterSpec(
+                key = "tax_rate",
+                label = "Tax rate",
+                options = listOf(FilterOption("all", "All rates", effectiveItems.size)) +
+                    taxSlabs.map { (bps, lbl) ->
+                        FilterOption(
+                            id = bps.toString(),
+                            label = "GST $lbl",
+                            count = effectiveItems.count { it.taxRateBps == bps }
+                        )
+                    },
+                selectedIds = setOf(activeFilterState.selectedTaxRateBps?.toString() ?: "all"),
+                multiSelect = false,
+                searchable = false,
+                defaultOptionId = "all",
+                testTag = "stock_filter_tax"
+            ),
+            FilterSpec(
+                key = "sort",
+                label = "Sort",
+                options = StockItemSort.entries.map { FilterOption(it.id, it.label) },
+                selectedIds = setOf(activeFilterState.itemSort.id),
+                multiSelect = false,
+                searchable = false,
+                defaultOptionId = StockItemSort.NAME_AZ.id,
+                testTag = "stock_filter_sort"
+            )
+        )
+    }
+
+    val categoriesFilterSpecs = remember(activeFilterState.categorySort, activeFilterState.categoryStatus) {
+        listOf(
+            FilterSpec(
+                key = "cat_sort",
+                label = "Sort",
+                options = CategorySortOption.entries.map { FilterOption(it.id, it.label) },
+                selectedIds = setOf(activeFilterState.categorySort.id),
+                multiSelect = false,
+                searchable = false,
+                defaultOptionId = CategorySortOption.NAME_AZ.id,
+                testTag = "stock_cat_filter_sort"
+            ),
+            FilterSpec(
+                key = "cat_status",
+                label = "Status",
+                options = CategoryStatusOption.entries.map { FilterOption(it.id, it.label) },
+                selectedIds = setOf(activeFilterState.categoryStatus.id),
+                multiSelect = false,
+                searchable = false,
+                defaultOptionId = CategoryStatusOption.ALL.id,
+                testTag = "stock_cat_filter_status"
+            )
+        )
+    }
+
+    val movementItemOptions = remember(effectiveItems, stockLedgerList) {
+        val byId = LinkedHashMap<String, String>()
+        effectiveItems.forEach { byId[it.id] = it.name }
+        stockLedgerList.forEach { if (it.itemId !in byId) byId[it.itemId] = it.itemName.ifBlank { it.itemId } }
+        byId.entries.sortedBy { it.value.lowercase(Locale.ENGLISH) }.map { (id, name) ->
+            FilterOption(id = id, label = name, count = stockLedgerList.count { it.itemId == id })
+        }
+    }
+
+    val movementsFilterSpecs = remember(
+        activeFilterState.movementDateRange,
+        activeFilterState.movementType,
+        activeFilterState.selectedMovementItems,
+        activeFilterState.selectedMovementGodowns,
+        movementItemOptions,
+        allWarehouseNames,
+        stockLedgerList
+    ) {
+        listOf(
+            FilterSpec(
+                key = "mov_date",
+                label = "Date range",
+                options = MovementDateRange.entries.map { FilterOption(it.id, it.label) },
+                selectedIds = setOf(activeFilterState.movementDateRange.id),
+                multiSelect = false,
+                searchable = false,
+                defaultOptionId = MovementDateRange.ALL.id,
+                testTag = "stock_mov_filter_date"
+            ),
+            FilterSpec(
+                key = "mov_type",
+                label = "Type",
+                options = MovementTypeOption.entries.map { FilterOption(it.id, it.label) },
+                selectedIds = setOf(activeFilterState.movementType.id),
+                multiSelect = false,
+                searchable = false,
+                defaultOptionId = MovementTypeOption.ALL.id,
+                testTag = "stock_mov_filter_type"
+            ),
+            FilterSpec(
+                key = "mov_item",
+                label = "Item",
+                options = movementItemOptions,
+                selectedIds = activeFilterState.selectedMovementItems,
+                multiSelect = true,
+                searchable = true,
+                testTag = "stock_mov_filter_item"
+            ),
+            FilterSpec(
+                key = "mov_godown",
+                label = "Godown",
+                options = allWarehouseNames.map { wh ->
+                    FilterOption(
+                        id = wh,
+                        label = wh,
+                        count = stockLedgerList.count { it.warehouseName.equals(wh, ignoreCase = true) }
+                    )
+                },
+                selectedIds = activeFilterState.selectedMovementGodowns,
+                multiSelect = true,
+                searchable = true,
+                testTag = "stock_mov_filter_godown"
+            )
+        )
+    }
+
+    val applyFilterSelection: (String, Set<String>) -> Unit = { key, selected ->
+        updateFilterState { state ->
+            when (key) {
+                "stock_status" -> state.copy(stockStatus = StockStatusFilter.fromId(selected.firstOrNull()))
+                "category" -> state.copy(selectedCategories = selected)
+                "brand" -> state.copy(selectedBrands = selected)
+                "godown" -> state.copy(selectedGodowns = selected)
+                "tax_rate" -> {
+                    val v = selected.firstOrNull()
+                    state.copy(selectedTaxRateBps = if (v == null || v == "all") null else v.toIntOrNull())
+                }
+                "sort" -> state.copy(itemSort = StockItemSort.fromId(selected.firstOrNull()))
+                "cat_sort" -> state.copy(categorySort = CategorySortOption.fromId(selected.firstOrNull()))
+                "cat_status" -> state.copy(categoryStatus = CategoryStatusOption.fromId(selected.firstOrNull()))
+                "mov_date" -> state.copy(movementDateRange = MovementDateRange.fromId(selected.firstOrNull()))
+                "mov_type" -> state.copy(movementType = MovementTypeOption.fromId(selected.firstOrNull()))
+                "mov_item" -> state.copy(selectedMovementItems = selected)
+                "mov_godown" -> state.copy(selectedMovementGodowns = selected)
+                else -> state
+            }
         }
     }
 
@@ -322,12 +830,13 @@ fun ItemsFoundationScreen(
             .fillMaxSize()
             .testTag("items_stock_hub_screen")
     ) {
+        val navBottomPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("items_lazy_column"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 180.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 180.dp + navBottomPad),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Top Header with Back Button + Action Icons
@@ -433,7 +942,16 @@ fun ItemsFoundationScreen(
                                 containerColor = MaterialTheme.colorScheme.surface
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("Transfer Between Godowns", color = MaterialTheme.colorScheme.onSurface) },
+                                    text = { Text("Stock Adjustment", color = MaterialTheme.colorScheme.onSurface) },
+                                    leadingIcon = { Icon(Icons.Default.SwapVert, contentDescription = null, tint = GoldPrimary) },
+                                    onClick = {
+                                        showItemsHeaderMenu = false
+                                        showStockAdjustmentSheet = true
+                                    },
+                                    modifier = Modifier.testTag("items_menu_stock_adjustment_btn")
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Stock Transfer", color = MaterialTheme.colorScheme.onSurface) },
                                     leadingIcon = { Icon(Icons.Default.CompareArrows, contentDescription = null, tint = PurchaseBlue) },
                                     onClick = {
                                         showItemsHeaderMenu = false
@@ -442,23 +960,74 @@ fun ItemsFoundationScreen(
                                     modifier = Modifier.testTag("items_godown_transfer_btn")
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Bulk Price / Tax Update", color = MaterialTheme.colorScheme.onSurface) },
-                                    leadingIcon = { Icon(Icons.Default.PriceChange, contentDescription = null, tint = VioletPrimary) },
+                                    text = { Text("Production / Assembly", color = MaterialTheme.colorScheme.onSurface) },
+                                    leadingIcon = { Icon(Icons.Default.Factory, contentDescription = null, tint = AmberSale) },
                                     onClick = {
                                         showItemsHeaderMenu = false
-                                        showBulkPriceTaxSheet = true
+                                        onOpenProduction()
                                     },
-                                    modifier = Modifier.testTag("items_bulk_price_btn")
+                                    modifier = Modifier.testTag("items_production_btn")
                                 )
+                                if (rolePerms.canEdit(com.example.core.model.AppModule.ITEMS)) {
+                                    DropdownMenuItem(
+                                        text = { Text("Bulk Price / Tax Update", color = MaterialTheme.colorScheme.onSurface) },
+                                        leadingIcon = { Icon(Icons.Default.PriceChange, contentDescription = null, tint = VioletPrimary) },
+                                        onClick = {
+                                            showItemsHeaderMenu = false
+                                            showBulkPriceTaxSheet = true
+                                        },
+                                        modifier = Modifier.testTag("items_bulk_price_btn")
+                                    )
+                                }
+                                if (rolePerms.canExport(com.example.core.model.AppModule.ITEMS)) {
+                                    DropdownMenuItem(
+                                        text = { Text("Barcode & Price Labels (PDF)", color = MaterialTheme.colorScheme.onSurface) },
+                                        leadingIcon = { Icon(Icons.Default.QrCode2, contentDescription = null, tint = EmeraldPrimary) },
+                                        onClick = {
+                                            showItemsHeaderMenu = false
+                                            onOpenBarcodeLabels()
+                                        },
+                                        modifier = Modifier.testTag("items_menu_barcode_labels_btn")
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Digital Product Catalogue", color = MaterialTheme.colorScheme.onSurface) },
+                                        leadingIcon = { Icon(Icons.Default.MenuBook, contentDescription = null, tint = VioletPrimary) },
+                                        onClick = {
+                                            showItemsHeaderMenu = false
+                                            onOpenDigitalCatalogue()
+                                        },
+                                        modifier = Modifier.testTag("items_menu_catalogue_btn")
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Import / Export Excel & PDF", color = MaterialTheme.colorScheme.onSurface) },
+                                        leadingIcon = { Icon(Icons.Default.FileUpload, contentDescription = null, tint = EmeraldPrimary) },
+                                        onClick = {
+                                            showItemsHeaderMenu = false
+                                            showBulkImportExportSheet = true
+                                        },
+                                        modifier = Modifier.testTag("items_import_export_btn")
+                                    )
+                                }
                                 DropdownMenuItem(
-                                    text = { Text("Import / Export Excel & PDF", color = MaterialTheme.colorScheme.onSurface) },
-                                    leadingIcon = { Icon(Icons.Default.FileUpload, contentDescription = null, tint = EmeraldPrimary) },
+                                    text = { Text("HSN/SAC Directory (${effectiveHsnList.size})", color = MaterialTheme.colorScheme.onSurface) },
+                                    leadingIcon = { Icon(Icons.Default.MenuBook, contentDescription = null, tint = PurchaseBlue) },
                                     onClick = {
                                         showItemsHeaderMenu = false
-                                        showBulkImportExportSheet = true
+                                        showHsnDirectorySheet = true
                                     },
-                                    modifier = Modifier.testTag("items_import_export_btn")
+                                    modifier = Modifier.testTag("items_hsn_directory_btn")
                                 )
+                                if (rolePerms.canCreate(com.example.core.model.AppModule.ITEMS)) {
+                                    DropdownMenuItem(
+                                        text = { Text("Add Category / Godown", color = MaterialTheme.colorScheme.onSurface) },
+                                        leadingIcon = { Icon(Icons.Default.Category, contentDescription = null, tint = VioletPrimary) },
+                                        onClick = {
+                                            showItemsHeaderMenu = false
+                                            showAddCategoryOrGodownSheet = true
+                                        },
+                                        modifier = Modifier.testTag("items_add_cat_godown_btn")
+                                    )
+                                }
                             }
                         }
                     }
@@ -478,25 +1047,48 @@ fun ItemsFoundationScreen(
                         cornerRadius = 22.dp,
                         accentTint = EmeraldPrimary,
                         contentPadding = PaddingValues(14.dp),
-                        onClick = { selectedSegment = 0 }
+                        onClick = {
+                            updateFilterState { it.copy(selectedSegment = 0, stockStatus = StockStatusFilter.ALL) }
+                        }
                     ) {
-                        Text(
-                            text = "Stock Value (Cost)",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        AmountText(
-                            amount = stockMetrics.totalStockValue,
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = EmeraldPrimary,
-                            masked = hideAmounts,
-                            decimals = decimals,
-                            animateCountUp = true
-                        )
+                        if (rolePerms.canViewPurchasePriceAndProfit) {
+                            val methodShort = if (stockCostingMethod == StockCostingMethod.FIFO) "FIFO" else "Weighted Avg"
+                            Text(
+                                text = "Stock Value ($methodShort)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            AmountText(
+                                amount = activeMethodTotalStockValue,
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                color = EmeraldPrimary,
+                                masked = hideAmounts,
+                                decimals = decimals,
+                                animateCountUp = true
+                            )
+                        } else {
+                            Text(
+                                text = "Catalog Items",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${stockMetrics.totalProductCount + stockMetrics.totalServiceCount} SKUs",
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                color = EmeraldPrimary,
+                                maxLines = 1
+                            )
+                        }
                         Text(
                             text = "${stockMetrics.totalProductCount} Products • ${stockMetrics.totalServiceCount} Services",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
@@ -507,7 +1099,9 @@ fun ItemsFoundationScreen(
                         cornerRadius = 22.dp,
                         accentTint = GoldPrimary,
                         contentPadding = PaddingValues(14.dp),
-                        onClick = { selectedSegment = 2 }
+                        onClick = {
+                            updateFilterState { it.copy(selectedSegment = 0, stockStatus = StockStatusFilter.LOW_STOCK) }
+                        }
                     ) {
                         Text(
                             text = "Low Stock",
@@ -533,7 +1127,9 @@ fun ItemsFoundationScreen(
                         cornerRadius = 22.dp,
                         accentTint = AmberSale,
                         contentPadding = PaddingValues(14.dp),
-                        onClick = { selectedSegment = 3 }
+                        onClick = {
+                            updateFilterState { it.copy(selectedSegment = 0, stockStatus = StockStatusFilter.EXPIRING_SOON) }
+                        }
                     ) {
                         Text(
                             text = "Expiring",
@@ -554,33 +1150,55 @@ fun ItemsFoundationScreen(
                 }
             }
 
-            // Segmented Tabs: Items, Categories, Low Stock, Expiring
+            // 3 Top-Level Stock Tabs: Items, Categories, Movements
             item {
                 SegmentedTabs(
                     tabs = segments,
                     selectedIndex = selectedSegment,
-                    onTabSelected = { selectedSegment = it },
+                    onTabSelected = { idx -> updateFilterState { it.copy(selectedSegment = idx) } },
                     scrollable = false,
                     testTagPrefix = "items_segment"
                 )
             }
 
-            // Search Bar + Godown Filter + HSN Directory Button
+            // Search Bar + ONE compact dropdown FilterBar + result summary line
             item {
                 OutlinedTextField(
                     value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    label = { Text("Search item name, SKU, HSN/SAC, or barcode") },
+                    onValueChange = { q -> updateFilterState { it.copy(searchQuery = q) } },
+                    label = {
+                        Text(
+                            when (selectedSegment) {
+                                1 -> "Search categories"
+                                2 -> "Search item, voucher no., movement type, or remarks"
+                                else -> "Search item name, SKU, HSN/SAC, or barcode"
+                            }
+                        )
+                    },
                     leadingIcon = {
-                        Icon(imageVector = Icons.Default.Search, contentDescription = "Search Items")
+                        Icon(imageVector = Icons.Default.Search, contentDescription = "Search Stock")
                     },
                     trailingIcon = {
-                        IconButton(onClick = { showBarcodeScannerSheet = true }) {
-                            Icon(
-                                imageVector = Icons.Default.QrCodeScanner,
-                                contentDescription = "Scan Barcode",
-                                tint = EmeraldPrimary
-                            )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { updateFilterState { it.copy(searchQuery = "") } },
+                                    modifier = Modifier.testTag("items_search_clear_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Clear,
+                                        contentDescription = "Clear search",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            IconButton(onClick = { showBarcodeScannerSheet = true }) {
+                                Icon(
+                                    imageVector = Icons.Default.QrCodeScanner,
+                                    contentDescription = "Scan Barcode",
+                                    tint = EmeraldPrimary
+                                )
+                            }
                         }
                     },
                     singleLine = true,
@@ -590,58 +1208,65 @@ fun ItemsFoundationScreen(
                         .fillMaxWidth()
                         .testTag("items_search_input")
                 )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    warehouseNames.forEach { wh ->
-                        FilterChip(
-                            selected = selectedWarehouseFilter == wh,
-                            onClick = { selectedWarehouseFilter = wh },
-                            label = { Text(wh) },
-                            colors = vanijyaFilterChipColors()
-                        )
-                    }
-                    FilterChip(
-                        selected = false,
-                        onClick = { showHsnDirectorySheet = true },
-                        label = { Text("HSN/SAC Directory (${effectiveHsnList.size})") },
-                        colors = vanijyaFilterChipColors()
-                    )
-                    FilterChip(
-                        selected = false,
-                        onClick = { showAddCategoryOrGodownSheet = true },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = "Category / Godown",
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        label = { Text("Category / Godown") },
-                        colors = vanijyaFilterChipColors()
-                    )
-                }
-            }
 
-            if (!feedbackBanner.isNullOrBlank()) {
-                item {
-                    Surface(
-                        color = EmeraldPrimary.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { feedbackBanner = null }
-                            .testTag("items_feedback_banner")
+                Spacer(modifier = Modifier.height(10.dp))
+
+                val activeSpecs = when (selectedSegment) {
+                    1 -> categoriesFilterSpecs
+                    2 -> movementsFilterSpecs
+                    else -> itemsFilterSpecs
+                }
+                val resultSummaryText = when (selectedSegment) {
+                    1 -> "${filteredCategoryEntries.size} categories, ${warehousesList.size} godowns"
+                    2 -> "${filteredMovements.size} movements"
+                    else -> "${filteredItems.size} items, stock value ${filteredItemsValue.formatIndian(masked = hideAmounts, decimals = decimals)}"
+                }
+
+                FilterBar(
+                    filters = activeSpecs,
+                    onFilterChange = applyFilterSelection,
+                    onClearAll = {
+                        updateFilterState { state ->
+                            when (selectedSegment) {
+                                1 -> state.clearCategoryFilters()
+                                2 -> state.clearMovementFilters()
+                                else -> state.clearItemFilters()
+                            }
+                        }
+                    },
+                    resultSummary = resultSummaryText,
+                    testTagPrefix = "stock",
+                    onOpenFilterSheet = { showFilterSheet = true }
+                )
+
+                // Custom date inputs shown cleanly only when Movements -> Date range: Custom
+                if (selectedSegment == 2 && activeFilterState.movementDateRange == MovementDateRange.CUSTOM) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = feedbackBanner!!,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = EmeraldPrimary,
-                            modifier = Modifier.padding(12.dp)
+                        OutlinedTextField(
+                            value = activeFilterState.customStartDateText,
+                            onValueChange = { v -> updateFilterState { it.copy(customStartDateText = v) } },
+                            label = { Text("From (dd/MM/yyyy)") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = vanijyaTextFieldColors(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("stock_mov_custom_start_date")
+                        )
+                        OutlinedTextField(
+                            value = activeFilterState.customEndDateText,
+                            onValueChange = { v -> updateFilterState { it.copy(customEndDateText = v) } },
+                            label = { Text("To (dd/MM/yyyy)") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = vanijyaTextFieldColors(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("stock_mov_custom_end_date")
                         )
                     }
                 }
@@ -741,11 +1366,19 @@ fun ItemsFoundationScreen(
                             ) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     if (item.itemType == "PRODUCT") {
-                                        Text(
-                                            text = "Purchase: ${Money(item.purchasePricePaise).formatIndian(masked = hideAmounts)} • Value: ${itemStockValue.formatIndian(masked = hideAmounts)}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                        if (rolePerms.canViewPurchasePriceAndProfit) {
+                                            Text(
+                                                text = "Purchase: ${Money(item.purchasePricePaise).formatIndian(masked = hideAmounts)} • Value: ${itemStockValue.formatIndian(masked = hideAmounts)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        } else {
+                                            Text(
+                                                text = "Sale rate • ${item.categoryName}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                     } else {
                                         Text(
                                             text = item.description.ifBlank { "On-site service contract" },
@@ -755,18 +1388,19 @@ fun ItemsFoundationScreen(
                                     }
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    if (isLow) {
-                                        Surface(
-                                            color = CoralError.copy(alpha = 0.16f),
-                                            shape = RoundedCornerShape(8.dp)
-                                        ) {
-                                            Text(
-                                                text = "Low Stock (≤${item.minStockAlertQty})",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = CoralError,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                            )
-                                        }
+                                    val expiringBatchesForItem = expiringSoonByItemId[item.id].orEmpty()
+                                    val expiredBatchesForItem = expiredByItemId[item.id].orEmpty()
+                                    if (expiredBatchesForItem.isNotEmpty()) {
+                                        StatusChip(status = "Expired")
+                                    } else if (expiringBatchesForItem.isNotEmpty()) {
+                                        val earliest = expiringBatchesForItem.minOf { it.expiryDate }
+                                        val daysLeft = ((earliest - nowMs) / 86_400_000L).coerceAtLeast(0L)
+                                        StatusChip(status = "Exp ${daysLeft}d")
+                                    }
+                                    if (item.itemType == "PRODUCT" && item.currentStockQty < 0L) {
+                                        StatusChip(status = "Negative")
+                                    } else if (isLow) {
+                                        StatusChip(status = if (item.currentStockQty == 0L) "Out of Stock" else "Low Stock")
                                     }
                                     Surface(
                                         color = glass.pillFill,
@@ -845,54 +1479,64 @@ fun ItemsFoundationScreen(
                         onActionClick = { showAddCategoryOrGodownSheet = true }
                     )
                 }
-                val categoryGroups = effectiveItems.groupBy { it.categoryName.ifBlank { "General" } }
-                items(categoryGroups.entries.toList(), key = { "cat_${it.key}" }) { (catName, catItems) ->
-                    val catValue = Money(
-                        catItems.filter { it.itemType == "PRODUCT" }
-                            .sumOf { it.currentStockQty.coerceAtLeast(0L) * it.purchasePricePaise }
-                    )
-                    GlassCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 20.dp,
-                        accentTint = VioletPrimary,
-                        contentPadding = PaddingValues(16.dp),
-                        onClick = {
-                            selectedCategoryFilter = catName
-                            selectedSegment = 0
-                        }
-                    ) {
-                        Row(
+                if (filteredCategoryEntries.isEmpty()) {
+                    item {
+                        VanijyaEmptyState(
+                            icon = Icons.Default.Category,
+                            title = "No matching categories",
+                            description = "Adjust your search or status filter, or create a new category."
+                        )
+                    }
+                } else {
+                    items(filteredCategoryEntries, key = { "cat_${it.first}" }) { (catName, catItems, catValuePaise) ->
+                        val catValue = Money(catValuePaise)
+                        GlassCard(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.Category,
-                                    contentDescription = catName,
-                                    tint = VioletPrimary
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column {
-                                    Text(
-                                        text = catName,
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "${catItems.size} items in category",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                            cornerRadius = 20.dp,
+                            accentTint = VioletPrimary,
+                            contentPadding = PaddingValues(16.dp),
+                            onClick = {
+                                updateFilterState {
+                                    it.copy(
+                                        selectedSegment = 0,
+                                        selectedCategories = setOf(catName)
                                     )
                                 }
                             }
-                            AmountText(
-                                amount = catValue,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = EmeraldPrimary,
-                                masked = hideAmounts,
-                                decimals = decimals
-                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.Category,
+                                        contentDescription = catName,
+                                        tint = VioletPrimary
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column {
+                                        Text(
+                                            text = catName,
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "${catItems.size} items in category",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                AmountText(
+                                    amount = catValue,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = EmeraldPrimary,
+                                    masked = hideAmounts,
+                                    decimals = decimals
+                                )
+                            }
                         }
                     }
                 }
@@ -912,8 +1556,12 @@ fun ItemsFoundationScreen(
                         accentTint = PurchaseBlue,
                         contentPadding = PaddingValues(16.dp),
                         onClick = {
-                            selectedWarehouseFilter = wh.name
-                            selectedSegment = 0
+                            updateFilterState {
+                                it.copy(
+                                    selectedSegment = 0,
+                                    selectedGodowns = setOf(wh.name)
+                                )
+                            }
                         }
                     ) {
                         Row(
@@ -952,95 +1600,57 @@ fun ItemsFoundationScreen(
             }
 
             // ================================================================
-            // SEGMENT 2: LOW STOCK ALERTS
+            // SEGMENT 2: MOVEMENTS (ALL-ITEM STOCK LEDGER)
             // ================================================================
             if (selectedSegment == 2) {
-                if (stockMetrics.lowStockItems.isEmpty()) {
-                    item {
-                        VanijyaEmptyState(
-                            icon = Icons.Default.Inventory2,
-                            title = "All SKUs are above reorder level",
-                            description = "Items whose current stock drops at or below their minimum-stock alert threshold appear here automatically."
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        VanijyaButton(
+                            text = "Stock Adjustment",
+                            icon = Icons.Default.SwapVert,
+                            isOutlined = true,
+                            onClick = { showStockAdjustmentSheet = true },
+                            modifier = Modifier.weight(1f),
+                            testTag = "movements_open_adjustment_btn"
                         )
-                    }
-                } else {
-                    items(stockMetrics.lowStockItems, key = { "low_${it.id}" }) { lowItem ->
-                        val shortfall = (lowItem.minStockAlertQty - lowItem.currentStockQty).coerceAtLeast(1L)
-                        GlassCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("low_stock_item_${lowItem.id}"),
-                            cornerRadius = 22.dp,
-                            accentTint = GoldPrimary,
-                            contentPadding = PaddingValues(16.dp),
-                            onClick = { activeDetailItemId = lowItem.id }
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = Icons.Default.WarningAmber,
-                                            contentDescription = "Low Stock",
-                                            tint = GoldPrimary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = lowItem.name,
-                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
-                                    Text(
-                                        text = "${lowItem.warehouseName} • Rack: ${lowItem.rackLocation.ifBlank { "-" }} • Min Alert: ${lowItem.minStockAlertQty} ${lowItem.primaryUnit}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text(
-                                        text = "${lowItem.currentStockQty} ${lowItem.primaryUnit}",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = CoralError
-                                    )
-                                    Text(
-                                        text = "Short by $shortfall ${lowItem.primaryUnit}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = GoldPrimary
-                                    )
-                                }
-                            }
-                        }
+                        VanijyaButton(
+                            text = "Stock Transfer",
+                            icon = Icons.Default.CompareArrows,
+                            isOutlined = true,
+                            onClick = { showGodownTransferSheet = true },
+                            modifier = Modifier.weight(1f),
+                            testTag = "movements_open_transfer_btn"
+                        )
                     }
                 }
-            }
 
-            // ================================================================
-            // SEGMENT 3: EXPIRING BATCHES (WITHIN 30 DAYS)
-            // ================================================================
-            if (selectedSegment == 3) {
-                if (stockMetrics.expiringBatches.isEmpty()) {
+                if (filteredMovements.isEmpty()) {
                     item {
                         VanijyaEmptyState(
-                            icon = Icons.Default.EventBusy,
-                            title = "No batches expiring within 30 days",
-                            description = "Batch-tracked FMCG, Pharma, and Dairy items nearing their expiry date appear here."
+                            icon = Icons.Default.History,
+                            title = "No stock movements match filters",
+                            description = "Stock entries from Purchases, Sales, Adjustments, Godown Transfers, and Production appear here automatically."
                         )
                     }
                 } else {
-                    items(stockMetrics.expiringBatches, key = { "exp_${it.id}" }) { batch ->
-                        val daysLeft = ((batch.expiryDate - System.currentTimeMillis()) / 86_400_000L).coerceAtLeast(0L)
+                    items(filteredMovements, key = { "mov_${it.id}" }) { mov ->
+                        val isPositive = mov.qtyDelta >= 0L
+                        val deltaLabel = if (mov.qtyDelta > 0L) "+${mov.qtyDelta}" else "${mov.qtyDelta}"
                         GlassCard(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("expiring_batch_${batch.id}"),
-                            cornerRadius = 22.dp,
-                            accentTint = AmberSale,
-                            contentPadding = PaddingValues(16.dp)
+                                .testTag("stock_movement_${mov.id}"),
+                            cornerRadius = 20.dp,
+                            accentTint = if (isPositive) EmeraldPrimary else ToPayRed,
+                            contentPadding = PaddingValues(14.dp),
+                            onClick = {
+                                if (effectiveItems.any { it.id == mov.itemId }) {
+                                    activeDetailItemId = mov.itemId
+                                }
+                            }
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1049,32 +1659,47 @@ fun ItemsFoundationScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = batch.itemName.ifBlank { "Batch ${batch.batchNumber}" },
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        text = mov.itemName.ifBlank { "Item ${mov.itemId.take(6)}" },
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "Batch: ${batch.batchNumber} • ${batch.warehouseName}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        text = "${mov.movementType.replace("_", " ")} • ${mov.voucherNumber.ifBlank { "Manual" }}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "Mfg: ${dateFormatter.format(Date(batch.mfgDate))} • Exp: ${dateFormatter.format(Date(batch.expiryDate))}",
+                                        text = "${dateFormatter.format(Date(mov.movementDate))} • ${mov.warehouseName}" +
+                                            if (mov.remarks.isNotBlank()) " • ${mov.remarks}" else "",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = AmberSale
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
+                                Spacer(modifier = Modifier.width(10.dp))
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text(
-                                        text = "${batch.availableQty} units",
+                                        text = deltaLabel,
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = AmberSale
+                                        color = if (isPositive) EmeraldPrimary else ToPayRed
                                     )
                                     Text(
-                                        text = "Expires in ${daysLeft}d",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = CoralError
+                                        text = "Closing: ${mov.closingQty}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    if (mov.unitRatePaise > 0L) {
+                                        Text(
+                                            text = "@ ${Money(mov.unitRatePaise).formatIndian(masked = hideAmounts, decimals = decimals)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1083,20 +1708,60 @@ fun ItemsFoundationScreen(
             }
         }
 
-        // Floating "Add Item" Button
-        VanijyaExtendedFab(
-            text = "Add Item",
-            onClick = {
-                editingItem = null
-                showItemFormSheet = true
+        // Floating "Add Item" Button (role-gated)
+        if (rolePerms.canCreate(com.example.core.model.AppModule.ITEMS)) {
+            VanijyaExtendedFab(
+                text = "Add Item",
+                onClick = {
+                    editingItem = null
+                    showItemFormSheet = true
+                },
+                icon = Icons.Default.Add,
+                containerColor = EmeraldPrimary,
+                contentColor = MaterialTheme.colorScheme.surface,
+                testTag = "items_fab_add_item",
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .vanijyaFabInsets()
+            )
+        }
+
+        if (sharedSnackbar == null) {
+            VanijyaSnackbarHost(
+                hostState = localSnackbar.hostState,
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        }
+    }
+
+    if (showFilterSheet) {
+        val sheetSpecs = when (selectedSegment) {
+            1 -> categoriesFilterSpecs
+            2 -> movementsFilterSpecs
+            else -> itemsFilterSpecs
+        }
+        val sheetTitle = when (selectedSegment) {
+            1 -> "Filter Categories"
+            2 -> "Filter Movements"
+            else -> "Filter Stock Items"
+        }
+        FilterSheet(
+            title = sheetTitle,
+            filters = sheetSpecs,
+            onApply = { updatedMap ->
+                updatedMap.forEach { (key, values) -> applyFilterSelection(key, values) }
             },
-            icon = Icons.Default.Add,
-            containerColor = EmeraldPrimary,
-            contentColor = MaterialTheme.colorScheme.surface,
-            testTag = "items_fab_add_item",
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 20.dp, bottom = 104.dp)
+            onReset = {
+                updateFilterState { state ->
+                    when (selectedSegment) {
+                        1 -> state.clearCategoryFilters()
+                        2 -> state.clearMovementFilters()
+                        else -> state.clearItemFilters()
+                    }
+                }
+            },
+            onDismiss = { showFilterSheet = false },
+            testTagPrefix = "stock"
         )
     }
 
@@ -1165,7 +1830,129 @@ fun ItemsFoundationScreen(
             title = if (existing == null) "Add Product / Service Item" else "Edit ${existing.name}",
             subtitle = "Stored locally with HSN/SAC, unit conversions, batch/serial tracking & stock ledger",
             screenTestTag = "item_full_screen_editor",
-            backButtonTestTag = "item_form_back_btn"
+            backButtonTestTag = "item_form_back_btn",
+            bottomBarTestTag = "item_form_bottom_bar",
+            bottomBar = {
+                VanijyaButton(
+                    text = "Save Item to Stock Master",
+                    onClick = {
+                        if (nameDraft.isBlank()) {
+                            formError = "Item / Service Name is required"
+                        } else {
+                            val now = System.currentTimeMillis()
+                            val salePaise = runCatching { Money.parseInput(salePriceDraft).paise }.getOrDefault(0L)
+                            val purchasePaise = runCatching { Money.parseInput(purchasePriceDraft).paise }.getOrDefault(0L)
+                            val wholesalePaise = runCatching { Money.parseInput(wholesalePriceDraft).paise }.getOrDefault(salePaise)
+                            val mrpPaise = runCatching { Money.parseInput(mrpDraft).paise }.getOrDefault(salePaise)
+                            val openingQty = if (itemTypeDraft == "SERVICE") 0L else (openingStockDraft.toLongOrNull() ?: 0L)
+                            val minAlertQty = if (itemTypeDraft == "SERVICE") 0L else (minStockAlertDraft.toLongOrNull() ?: 5L)
+
+                            val newItem = ItemEntity(
+                                id = itemId,
+                                companyId = companyId,
+                                itemType = itemTypeDraft,
+                                name = nameDraft.trim(),
+                                itemCode = codeDraft.trim(),
+                                hsnSacCode = hsnDraft.trim(),
+                                categoryId = "${companyId}_cat_${categoryDraft.lowercase().take(4)}",
+                                categoryName = categoryDraft,
+                                brand = brandDraft.trim(),
+                                primaryUnit = primaryUnitDraft.ifBlank { "PCS" },
+                                secondaryUnit = secondaryUnitDraft,
+                                conversionRate = conversionRateDraft.toIntOrNull()?.coerceAtLeast(1) ?: 1,
+                                salePricePaise = salePaise,
+                                purchasePricePaise = purchasePaise,
+                                wholesalePricePaise = wholesalePaise,
+                                mrpPaise = mrpPaise,
+                                taxRateBps = taxRateBpsDraft,
+                                taxInclusive = taxInclusiveDraft,
+                                cessBps = (cessBpsDraft.toIntOrNull() ?: 0) * 100,
+                                openingStockQty = openingQty,
+                                openingStockDate = now,
+                                currentStockQty = existing?.currentStockQty ?: openingQty,
+                                minStockAlertQty = minAlertQty,
+                                rackLocation = rackDraft.trim(),
+                                imageUri = imageUriDraft,
+                                description = descriptionDraft.trim(),
+                                barcode = barcodeDraft.trim(),
+                                trackBatch = trackBatchDraft,
+                                trackSerial = trackSerialDraft,
+                                warehouseId = "${companyId}_wh_main",
+                                warehouseName = warehouseNameDraft,
+                                createdAt = existing?.createdAt ?: now,
+                                updatedAt = now
+                            )
+
+                            val batch = if (trackBatchDraft && itemTypeDraft == "PRODUCT") {
+                                val expDays = batchExpiryDaysDraft.toLongOrNull() ?: 180L
+                                ItemBatchEntity(
+                                    id = "${itemId}_batch_init",
+                                    companyId = companyId,
+                                    itemId = itemId,
+                                    itemName = newItem.name,
+                                    warehouseId = newItem.warehouseId,
+                                    warehouseName = newItem.warehouseName,
+                                    batchNumber = batchNoDraft.ifBlank { "B-01" },
+                                    mfgDate = now,
+                                    expiryDate = now + expDays * 86_400_000L,
+                                    openingQty = openingQty,
+                                    availableQty = openingQty,
+                                    purchasePricePaise = purchasePaise,
+                                    salePricePaise = salePaise,
+                                    mrpPaise = mrpPaise,
+                                    createdAt = now,
+                                    updatedAt = now
+                                )
+                            } else null
+
+                            val variants = if (variantInputDraft.isNotBlank()) {
+                                listOf(
+                                    ItemVariantEntity(
+                                        id = UUID.randomUUID().toString(),
+                                        companyId = companyId,
+                                        itemId = itemId,
+                                        variantName = variantInputDraft.trim(),
+                                        skuCode = "${newItem.itemCode}-V1",
+                                        barcode = newItem.barcode,
+                                        salePricePaise = salePaise,
+                                        purchasePricePaise = purchasePaise,
+                                        stockQty = openingQty,
+                                        createdAt = now,
+                                        updatedAt = now
+                                    )
+                                )
+                            } else emptyList()
+
+                            val serials = if (trackSerialDraft && serialInputDraft.isNotBlank()) {
+                                serialInputDraft.split(",").mapNotNull { s ->
+                                    val clean = s.trim()
+                                    if (clean.isEmpty()) null
+                                    else ItemSerialEntity(
+                                        id = UUID.randomUUID().toString(),
+                                        companyId = companyId,
+                                        itemId = itemId,
+                                        warehouseId = newItem.warehouseId,
+                                        serialOrImei = clean,
+                                        status = "IN_STOCK",
+                                        warrantyMonths = 12,
+                                        createdAt = now,
+                                        updatedAt = now
+                                    )
+                                }
+                            } else emptyList()
+
+                            onSaveItem(newItem, batch, variants, serials, emptyList())
+                            val idx = fallbackItems.indexOfFirst { it.id == newItem.id }
+                            if (idx >= 0) fallbackItems[idx] = newItem else fallbackItems.add(newItem)
+                            showFeedback("Saved '${newItem.name}'", VanijyaSnackbarType.SUCCESS)
+                            showItemFormSheet = false
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("item_form_save_btn")
+                )
+            }
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
@@ -1547,125 +2334,6 @@ fun ItemsFoundationScreen(
                 )
             }
 
-            VanijyaButton(
-                text = "Save Item to Stock Master",
-                onClick = {
-                    if (nameDraft.isBlank()) {
-                        formError = "Item / Service Name is required"
-                    } else {
-                        val now = System.currentTimeMillis()
-                        val salePaise = runCatching { Money.parseInput(salePriceDraft).paise }.getOrDefault(0L)
-                        val purchasePaise = runCatching { Money.parseInput(purchasePriceDraft).paise }.getOrDefault(0L)
-                        val wholesalePaise = runCatching { Money.parseInput(wholesalePriceDraft).paise }.getOrDefault(salePaise)
-                        val mrpPaise = runCatching { Money.parseInput(mrpDraft).paise }.getOrDefault(salePaise)
-                        val openingQty = if (itemTypeDraft == "SERVICE") 0L else (openingStockDraft.toLongOrNull() ?: 0L)
-                        val minAlertQty = if (itemTypeDraft == "SERVICE") 0L else (minStockAlertDraft.toLongOrNull() ?: 5L)
-
-                        val newItem = ItemEntity(
-                            id = itemId,
-                            companyId = companyId,
-                            itemType = itemTypeDraft,
-                            name = nameDraft.trim(),
-                            itemCode = codeDraft.trim(),
-                            hsnSacCode = hsnDraft.trim(),
-                            categoryId = "${companyId}_cat_${categoryDraft.lowercase().take(4)}",
-                            categoryName = categoryDraft,
-                            brand = brandDraft.trim(),
-                            primaryUnit = primaryUnitDraft.ifBlank { "PCS" },
-                            secondaryUnit = secondaryUnitDraft,
-                            conversionRate = conversionRateDraft.toIntOrNull()?.coerceAtLeast(1) ?: 1,
-                            salePricePaise = salePaise,
-                            purchasePricePaise = purchasePaise,
-                            wholesalePricePaise = wholesalePaise,
-                            mrpPaise = mrpPaise,
-                            taxRateBps = taxRateBpsDraft,
-                            taxInclusive = taxInclusiveDraft,
-                            cessBps = (cessBpsDraft.toIntOrNull() ?: 0) * 100,
-                            openingStockQty = openingQty,
-                            openingStockDate = now,
-                            currentStockQty = existing?.currentStockQty ?: openingQty,
-                            minStockAlertQty = minAlertQty,
-                            rackLocation = rackDraft.trim(),
-                            imageUri = imageUriDraft,
-                            description = descriptionDraft.trim(),
-                            barcode = barcodeDraft.trim(),
-                            trackBatch = trackBatchDraft,
-                            trackSerial = trackSerialDraft,
-                            warehouseId = "${companyId}_wh_main",
-                            warehouseName = warehouseNameDraft,
-                            createdAt = existing?.createdAt ?: now,
-                            updatedAt = now
-                        )
-
-                        val batch = if (trackBatchDraft && itemTypeDraft == "PRODUCT") {
-                            val expDays = batchExpiryDaysDraft.toLongOrNull() ?: 180L
-                            ItemBatchEntity(
-                                id = "${itemId}_batch_init",
-                                companyId = companyId,
-                                itemId = itemId,
-                                itemName = newItem.name,
-                                warehouseId = newItem.warehouseId,
-                                warehouseName = newItem.warehouseName,
-                                batchNumber = batchNoDraft.ifBlank { "B-01" },
-                                mfgDate = now,
-                                expiryDate = now + expDays * 86_400_000L,
-                                openingQty = openingQty,
-                                availableQty = openingQty,
-                                purchasePricePaise = purchasePaise,
-                                salePricePaise = salePaise,
-                                mrpPaise = mrpPaise,
-                                createdAt = now,
-                                updatedAt = now
-                            )
-                        } else null
-
-                        val variants = if (variantInputDraft.isNotBlank()) {
-                            listOf(
-                                ItemVariantEntity(
-                                    id = UUID.randomUUID().toString(),
-                                    companyId = companyId,
-                                    itemId = itemId,
-                                    variantName = variantInputDraft.trim(),
-                                    skuCode = "${newItem.itemCode}-V1",
-                                    barcode = newItem.barcode,
-                                    salePricePaise = salePaise,
-                                    purchasePricePaise = purchasePaise,
-                                    stockQty = openingQty,
-                                    createdAt = now,
-                                    updatedAt = now
-                                )
-                            )
-                        } else emptyList()
-
-                        val serials = if (trackSerialDraft && serialInputDraft.isNotBlank()) {
-                            serialInputDraft.split(",").mapNotNull { s ->
-                                val clean = s.trim()
-                                if (clean.isEmpty()) null
-                                else ItemSerialEntity(
-                                    id = UUID.randomUUID().toString(),
-                                    companyId = companyId,
-                                    itemId = itemId,
-                                    warehouseId = newItem.warehouseId,
-                                    serialOrImei = clean,
-                                    status = "IN_STOCK",
-                                    warrantyMonths = 12,
-                                    createdAt = now,
-                                    updatedAt = now
-                                )
-                            }
-                        } else emptyList()
-
-                        onSaveItem(newItem, batch, variants, serials, emptyList())
-                        val idx = fallbackItems.indexOfFirst { it.id == newItem.id }
-                        if (idx >= 0) fallbackItems[idx] = newItem else fallbackItems.add(newItem)
-                        feedbackBanner = "✓ Saved '${newItem.name}' to Stock Master"
-                        showItemFormSheet = false
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("item_form_save_btn")
-            )
         }
     }
 
@@ -1674,17 +2342,43 @@ fun ItemsFoundationScreen(
     // ========================================================================
     if (activeDetailItem != null && !showItemValuationSubScreen) {
         val item = effectiveItems.firstOrNull { it.id == activeDetailItem.id } ?: activeDetailItem
+        val itemDetailTabs = remember {
+            listOf("Overview", "Stock Ledger", "Batches", "Sales & Purchase", "Price History")
+        }
+        var selectedDetailTab by rememberSaveable(item.id) { mutableIntStateOf(0) }
         val itemMovements = remember(stockLedgerList, item.id) {
-            stockLedgerList.filter { it.itemId == item.id }
+            stockLedgerList.filter { it.itemId == item.id }.sortedByDescending { it.movementDate }
         }
         val itemBatchesForThis = remember(batchesList, item.id) {
-            batchesList.filter { it.itemId == item.id }
+            batchesList.filter { it.itemId == item.id }.sortedBy { it.expiryDate }
         }
         val itemVariantsForThis = remember(variantsList, item.id) {
             variantsList.filter { it.itemId == item.id }
         }
         val itemSerialsForThis = remember(serialsList, item.id) {
             serialsList.filter { it.itemId == item.id }
+        }
+        val txnById = remember(transactionsList) {
+            transactionsList.associateBy { it.id }
+        }
+        val itemSalesPurchaseLines = remember(txnLinesList, txnById, item.id) {
+            txnLinesList
+                .filter { it.itemId == item.id || it.itemName.equals(item.name, ignoreCase = true) }
+                .mapNotNull { line ->
+                    val txn = txnById[line.txnId] ?: return@mapNotNull null
+                    if (txn.isDeleted) return@mapNotNull null
+                    Pair(txn, line)
+                }
+                .sortedByDescending { it.first.txnDate }
+        }
+        val itemLayersForThis = remember(stockCostLayers, item.id) {
+            stockCostLayers.filter { it.itemId == item.id }
+        }
+        val avgValPaise = remember(item, itemLayersForThis) {
+            StockValuationEngine.computeItemValuationPaise(item, itemLayersForThis, StockCostingMethod.WEIGHTED_AVERAGE)
+        }
+        val fifoValPaise = remember(item, itemLayersForThis) {
+            StockValuationEngine.computeItemValuationPaise(item, itemLayersForThis, StockCostingMethod.FIFO)
         }
         val barcodeBmp = remember(item.barcode) {
             BarcodeAndImageHelper.generateBarcodeBitmap(item.barcode.ifBlank { item.itemCode })
@@ -1697,209 +2391,479 @@ fun ItemsFoundationScreen(
             screenTestTag = "item_detail_screen",
             backButtonTestTag = "item_detail_back_btn"
         ) {
-            VanijyaButton(
-                text = "Stock Valuation & Batch Breakdown",
-                icon = Icons.Default.History,
-                isOutlined = true,
-                onClick = { showItemValuationSubScreen = true },
-                modifier = Modifier.fillMaxWidth(),
-                testTag = "item_detail_open_valuation_btn"
+            SegmentedTabs(
+                tabs = itemDetailTabs,
+                selectedIndex = selectedDetailTab,
+                onTabSelected = { selectedDetailTab = it },
+                scrollable = true,
+                testTagPrefix = "item_detail_tab"
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                GlassCard(
-                    modifier = Modifier.weight(1f),
-                    cornerRadius = 18.dp,
-                    accentTint = EmeraldPrimary,
-                    contentPadding = PaddingValues(12.dp)
-                ) {
-                    Text("Sale Price", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    AmountText(
-                        amount = Money(item.salePricePaise),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = EmeraldPrimary,
-                        masked = hideAmounts,
-                        decimals = decimals
-                    )
-                    Text(
-                        text = "Wholesale: ${Money(item.wholesalePricePaise).formatIndian(masked = hideAmounts)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                GlassCard(
-                    modifier = Modifier.weight(1f),
-                    cornerRadius = 18.dp,
-                    accentTint = PurchaseBlue,
-                    contentPadding = PaddingValues(12.dp)
-                ) {
-                    Text("Current Stock", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(
-                        text = "${item.currentStockQty} ${item.primaryUnit}",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Cost: ${Money(item.purchasePricePaise).formatIndian(masked = hideAmounts)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
 
-            // Barcode graphic
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .padding(8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Image(
-                    bitmap = barcodeBmp.asImageBitmap(),
-                    contentDescription = "Barcode ${item.barcode}",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(60.dp)
-                )
-            }
+            when (selectedDetailTab) {
+                0 -> {
+                    // OVERVIEW TAB
+                    VanijyaButton(
+                        text = "Stock Valuation & Batch Breakdown",
+                        icon = Icons.Default.History,
+                        isOutlined = true,
+                        onClick = { showItemValuationSubScreen = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        testTag = "item_detail_open_valuation_btn"
+                    )
 
-            if (itemBatchesForThis.isNotEmpty()) {
-                SectionHeader(title = "Batches & Expiry (${itemBatchesForThis.size})")
-                itemBatchesForThis.forEach { b ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        GlassCard(
+                            modifier = Modifier.weight(1f),
+                            cornerRadius = 18.dp,
+                            accentTint = EmeraldPrimary,
+                            contentPadding = PaddingValues(12.dp)
+                        ) {
+                            Text("Sale Price", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            AmountText(
+                                amount = Money(item.salePricePaise),
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = EmeraldPrimary,
+                                masked = hideAmounts,
+                                decimals = decimals
+                            )
+                            Text(
+                                text = "Wholesale: ${Money(item.wholesalePricePaise).formatIndian(masked = hideAmounts)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        GlassCard(
+                            modifier = Modifier.weight(1f),
+                            cornerRadius = 18.dp,
+                            accentTint = PurchaseBlue,
+                            contentPadding = PaddingValues(12.dp)
+                        ) {
+                            Text("Current Stock", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                text = "${item.currentStockQty} ${item.primaryUnit}",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Cost: ${Money(item.purchasePricePaise).formatIndian(masked = hideAmounts)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    GlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = 18.dp,
+                        accentTint = VioletPrimary,
+                        contentPadding = PaddingValues(12.dp),
+                        onClick = { showItemValuationSubScreen = true }
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text("Weighted Avg Value", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                AmountText(
+                                    amount = Money(avgValPaise),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = EmeraldPrimary,
+                                    masked = hideAmounts,
+                                    decimals = decimals
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text("FIFO Value", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                AmountText(
+                                    amount = Money(fifoValPaise),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = PurchaseBlue,
+                                    masked = hideAmounts,
+                                    decimals = decimals
+                                )
+                            }
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .padding(8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            bitmap = barcodeBmp.asImageBitmap(),
+                            contentDescription = "Barcode ${item.barcode}",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(60.dp)
+                        )
+                    }
+
+                    if (itemVariantsForThis.isNotEmpty()) {
+                        SectionHeader(title = "Variants (${itemVariantsForThis.size})")
+                        itemVariantsForThis.forEach { v ->
+                            GlassCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                cornerRadius = 16.dp,
+                                contentPadding = PaddingValues(10.dp)
+                            ) {
+                                Text(
+                                    text = "${v.variantName} (${v.skuCode}) — Stock: ${v.stockQty}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+
+                    if (itemSerialsForThis.isNotEmpty()) {
+                        SectionHeader(title = "Serial / IMEI Numbers (${itemSerialsForThis.size})")
+                        itemSerialsForThis.forEach { sn ->
+                            GlassCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                cornerRadius = 16.dp,
+                                contentPadding = PaddingValues(10.dp)
+                            ) {
+                                Text(
+                                    text = "${sn.serialOrImei} • ${sn.status} (${sn.warrantyMonths}m warranty)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        VanijyaButton(
+                            text = "Adjust Stock",
+                            icon = Icons.Default.SwapVert,
+                            onClick = {
+                                activeDetailItemId = null
+                                showStockAdjustmentSheet = true
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        VanijyaButton(
+                            text = "Edit Item",
+                            icon = Icons.Default.Edit,
+                            isOutlined = true,
+                            onClick = {
+                                editingItem = item
+                                activeDetailItemId = null
+                                showItemFormSheet = true
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                1 -> {
+                    // STOCK LEDGER TAB
+                    SectionHeader(title = "Stock Ledger (${itemMovements.size})")
+                    if (itemMovements.isEmpty()) {
+                        VanijyaEmptyState(
+                            icon = Icons.Default.History,
+                            title = "No stock ledger movements yet",
+                            description = "Inward purchases, sales, adjustments, and transfers for this item will appear here."
+                        )
+                    } else {
+                        itemMovements.forEach { mov ->
+                            val isPositive = mov.qtyDelta >= 0L
+                            GlassCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                cornerRadius = 16.dp,
+                                contentPadding = PaddingValues(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "${mov.movementType.replace("_", " ")} • ${mov.voucherNumber.ifBlank { "Manual" }}",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "${dateFormatter.format(Date(mov.movementDate))} • ${mov.warehouseName}" +
+                                                if (mov.remarks.isNotBlank()) " • ${mov.remarks}" else "",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(
+                                            text = if (mov.qtyDelta > 0L) "+${mov.qtyDelta}" else "${mov.qtyDelta}",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = if (isPositive) EmeraldPrimary else ToPayRed
+                                        )
+                                        Text(
+                                            text = "Closing: ${mov.closingQty}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                2 -> {
+                    // BATCHES TAB
+                    SectionHeader(title = "Batches & Expiry (${itemBatchesForThis.size})")
+                    if (itemBatchesForThis.isEmpty()) {
+                        VanijyaEmptyState(
+                            icon = Icons.Default.Inventory2,
+                            title = "No batches tracked",
+                            description = "Enable batch & expiry tracking on this item or capture batches during Purchase entry."
+                        )
+                    } else {
+                        val nowMs = System.currentTimeMillis()
+                        itemBatchesForThis.forEach { b ->
+                            val daysLeft = ((b.expiryDate - nowMs) / 86_400_000L)
+                            val batchStatus = when {
+                                daysLeft < 0L -> "EXPIRED"
+                                daysLeft <= 30L -> "EXPIRING"
+                                else -> "SAFE"
+                            }
+                            GlassCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                cornerRadius = 16.dp,
+                                contentPadding = PaddingValues(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Batch ${b.batchNumber} • ${b.warehouseName}",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "Mfg: ${dateFormatter.format(Date(b.mfgDate))} • Exp: ${dateFormatter.format(Date(b.expiryDate))}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = "${b.availableQty} ${item.primaryUnit} avail • Cost ${Money(b.purchasePricePaise).formatIndian(masked = hideAmounts)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    StatusChip(status = batchStatus)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                3 -> {
+                    // SALES & PURCHASE HISTORY TAB
+                    SectionHeader(title = "Sales & Purchase History (${itemSalesPurchaseLines.size})")
+                    if (itemSalesPurchaseLines.isEmpty()) {
+                        VanijyaEmptyState(
+                            icon = Icons.Default.CompareArrows,
+                            title = "No sales or purchase vouchers yet",
+                            description = "Invoices, Purchase Bills, Credit Notes, and Debit Notes for this item will appear here."
+                        )
+                    } else {
+                        itemSalesPurchaseLines.forEach { (txn, line) ->
+                            val isPurchase = txn.docType in setOf(
+                                SalesDocTypes.PURCHASE_BILL,
+                                SalesDocTypes.PURCHASE_ORDER,
+                                SalesDocTypes.DEBIT_NOTE
+                            )
+                            GlassCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                cornerRadius = 16.dp,
+                                accentTint = if (isPurchase) PurchaseBlue else EmeraldPrimary,
+                                contentPadding = PaddingValues(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "${SalesDocTypes.displayLabel(txn.docType)} • ${txn.docNumber}",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "${txn.partyName} • ${dateFormatter.format(Date(txn.txnDate))}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = "Qty: ${line.qty} ${line.unit} @ ${Money(line.unitPricePaise).formatIndian(masked = hideAmounts, decimals = decimals)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        AmountText(
+                                            amount = Money(line.lineTotalPaise),
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = if (isPurchase) PurchaseBlue else EmeraldPrimary,
+                                            masked = hideAmounts,
+                                            decimals = decimals
+                                        )
+                                        StatusChip(status = txn.status)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                4 -> {
+                    // PRICE HISTORY TAB
+                    SectionHeader(title = "Current Master Prices")
                     GlassCard(
                         modifier = Modifier.fillMaxWidth(),
                         cornerRadius = 16.dp,
-                        contentPadding = PaddingValues(10.dp)
+                        contentPadding = PaddingValues(12.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(
-                                text = "Batch ${b.batchNumber} (${b.warehouseName})",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "${b.availableQty} avail • Exp: ${dateFormatter.format(Date(b.expiryDate))}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = AmberSale
-                            )
+                            Column {
+                                Text("Purchase Cost", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                AmountText(
+                                    amount = Money(item.purchasePricePaise),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = PurchaseBlue,
+                                    masked = hideAmounts,
+                                    decimals = decimals
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("Sale Price", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                AmountText(
+                                    amount = Money(item.salePricePaise),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = EmeraldPrimary,
+                                    masked = hideAmounts,
+                                    decimals = decimals
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text("MRP", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                AmountText(
+                                    amount = Money(item.mrpPaise),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    masked = hideAmounts,
+                                    decimals = decimals
+                                )
+                            }
                         }
                     }
-                }
-            }
 
-            if (itemVariantsForThis.isNotEmpty()) {
-                SectionHeader(title = "Variants (${itemVariantsForThis.size})")
-                itemVariantsForThis.forEach { v ->
-                    GlassCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 16.dp,
-                        contentPadding = PaddingValues(10.dp)
-                    ) {
-                        Text(
-                            text = "${v.variantName} (${v.skuCode}) — Stock: ${v.stockQty}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface
+                    val priceTimeline: List<Triple<Long, String, Pair<Boolean, Long>>> = remember(itemSalesPurchaseLines, itemMovements) {
+                        val fromTxns = itemSalesPurchaseLines.map { (txn, line) ->
+                            val isBuy = txn.docType in setOf(
+                                SalesDocTypes.PURCHASE_BILL,
+                                SalesDocTypes.PURCHASE_ORDER,
+                                SalesDocTypes.DEBIT_NOTE
+                            )
+                            Triple(
+                                txn.txnDate,
+                                if (isBuy) "Purchase • ${txn.docNumber} (${txn.partyName})" else "Sale • ${txn.docNumber} (${txn.partyName})",
+                                Pair(isBuy, line.unitPricePaise)
+                            )
+                        }
+                        val fromLedger = itemMovements
+                            .filter { it.unitRatePaise > 0L && (it.movementType.contains("OPENING") || it.movementType.contains("ADJUST") || it.movementType.contains("PRODUCTION")) }
+                            .map { mov ->
+                                Triple(
+                                    mov.movementDate,
+                                    "${mov.movementType.replace("_", " ")} • ${mov.voucherNumber.ifBlank { "Manual" }}",
+                                    Pair(true, mov.unitRatePaise)
+                                )
+                            }
+                        (fromTxns + fromLedger).sortedByDescending { it.first }
+                    }
+
+                    SectionHeader(title = "Recorded Rate Timeline (${priceTimeline.size})")
+                    if (priceTimeline.isEmpty()) {
+                        VanijyaEmptyState(
+                            icon = Icons.Default.PriceChange,
+                            title = "No rate history recorded yet",
+                            description = "Purchase bills and sales invoices automatically build the price timeline for this item."
                         )
-                    }
-                }
-            }
-
-            if (itemSerialsForThis.isNotEmpty()) {
-                SectionHeader(title = "Serial / IMEI Numbers (${itemSerialsForThis.size})")
-                itemSerialsForThis.forEach { sn ->
-                    GlassCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 16.dp,
-                        contentPadding = PaddingValues(10.dp)
-                    ) {
-                        Text(
-                            text = "${sn.serialOrImei} • ${sn.status} (${sn.warrantyMonths}m warranty)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            }
-
-            SectionHeader(title = "Stock Ledger & Price History (${itemMovements.size})")
-            itemMovements.forEach { mov ->
-                val isPositive = mov.qtyDelta >= 0L
-                GlassCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 16.dp,
-                    contentPadding = PaddingValues(12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "${mov.movementType} • ${mov.voucherNumber}",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "${dateFormatter.format(Date(mov.movementDate))} • ${mov.warehouseName} • ${mov.remarks}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = if (mov.qtyDelta > 0L) "+${mov.qtyDelta}" else "${mov.qtyDelta}",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = if (isPositive) EmeraldPrimary else ToPayRed
-                            )
-                            Text(
-                                text = "Closing: ${mov.closingQty}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                    } else {
+                        priceTimeline.forEach { (dt, label, buyAndRate) ->
+                            val (isBuy, ratePaise) = buyAndRate
+                            GlassCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                cornerRadius = 16.dp,
+                                contentPadding = PaddingValues(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = dateFormatter.format(Date(dt)),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    AmountText(
+                                        amount = Money(ratePaise),
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = if (isBuy) PurchaseBlue else EmeraldPrimary,
+                                        masked = hideAmounts,
+                                        decimals = decimals
+                                    )
+                                }
+                            }
                         }
                     }
                 }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                VanijyaButton(
-                    text = "Adjust Stock",
-                    icon = Icons.Default.SwapVert,
-                    onClick = {
-                        activeDetailItemId = null
-                        showStockAdjustmentSheet = true
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-                VanijyaButton(
-                    text = "Edit Item",
-                    icon = Icons.Default.Edit,
-                    isOutlined = true,
-                    onClick = {
-                        editingItem = item
-                        activeDetailItemId = null
-                        showItemFormSheet = true
-                    },
-                    modifier = Modifier.weight(1f)
-                )
             }
         }
     }
 
     if (activeDetailItem != null && showItemValuationSubScreen) {
         val item = effectiveItems.firstOrNull { it.id == activeDetailItem.id } ?: activeDetailItem
-        val costVal = Money(item.currentStockQty.coerceAtLeast(0L) * item.purchasePricePaise)
+        val itemLayersForThis = remember(stockCostLayers, item.id) {
+            stockCostLayers.filter { it.itemId == item.id }
+        }
+        val avgVal = Money(
+            StockValuationEngine.computeItemValuationPaise(item, itemLayersForThis, StockCostingMethod.WEIGHTED_AVERAGE)
+        )
+        val fifoVal = Money(
+            StockValuationEngine.computeItemValuationPaise(item, itemLayersForThis, StockCostingMethod.FIFO)
+        )
         val retailVal = Money(item.currentStockQty.coerceAtLeast(0L) * item.salePricePaise)
         GlassSubScreen(
             onBack = { showItemValuationSubScreen = false },
@@ -1924,11 +2888,25 @@ fun ItemsFoundationScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("At Purchase Cost", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Weighted Average Cost", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     AmountText(
-                        amount = costVal,
+                        amount = avgVal,
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                         color = EmeraldPrimary,
+                        masked = hideAmounts,
+                        decimals = decimals
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("FIFO Lot Valuation", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    AmountText(
+                        amount = fifoVal,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = VioletPrimary,
                         masked = hideAmounts,
                         decimals = decimals
                     )
@@ -1959,7 +2937,7 @@ fun ItemsFoundationScreen(
         var selectedItem by remember(productItems) { mutableStateOf(productItems.firstOrNull()) }
         var adjustmentType by remember { mutableStateOf("ADD") } // ADD, REDUCE
         var qtyInput by remember { mutableStateOf("10") }
-        var reason by remember { mutableStateOf("AUDIT_CORRECTION") }
+        var reason by remember { mutableStateOf("CORRECTION") }
         var notes by remember { mutableStateOf("") }
 
         GlassSheet(
@@ -2031,12 +3009,20 @@ fun ItemsFoundationScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf("AUDIT_CORRECTION", "DAMAGED", "EXPIRED", "SHRINKAGE", "PROMOTIONAL_SAMPLE").forEach { r ->
+                listOf(
+                    "DAMAGE" to "Damage",
+                    "THEFT" to "Theft",
+                    "CORRECTION" to "Correction",
+                    "OPENING" to "Opening",
+                    "EXPIRED" to "Expired",
+                    "SHRINKAGE" to "Shrinkage"
+                ).forEach { (code, label) ->
                     FilterChip(
-                        selected = reason == r,
-                        onClick = { reason = r },
-                        label = { Text(r.replace("_", " ")) },
-                        colors = vanijyaFilterChipColors()
+                        selected = reason == code,
+                        onClick = { reason = code },
+                        label = { Text(label) },
+                        colors = vanijyaFilterChipColors(),
+                        modifier = Modifier.testTag("stock_adj_reason_${code.lowercase(Locale.ENGLISH)}")
                     )
                 }
             }
@@ -2075,7 +3061,7 @@ fun ItemsFoundationScreen(
                             updatedAt = now
                         )
                         onRecordStockAdjustment(adj)
-                        feedbackBanner = "✓ Adjusted ${target.name} ($adjustmentType $qty ${target.primaryUnit} • $reason)"
+                        showFeedback("Adjusted ${target.name} ($adjustmentType $qty ${target.primaryUnit})", VanijyaSnackbarType.SUCCESS)
                         showStockAdjustmentSheet = false
                     }
                 },
@@ -2178,7 +3164,7 @@ fun ItemsFoundationScreen(
                                 updatedAt = now
                             )
                         )
-                        feedbackBanner = "✓ Transferred $qty ${target.primaryUnit} of '${target.name}' to $toGodown"
+                        showFeedback("Transferred $qty ${target.primaryUnit} to $toGodown", VanijyaSnackbarType.SUCCESS)
                         showGodownTransferSheet = false
                     }
                 },
@@ -2271,10 +3257,10 @@ fun ItemsFoundationScreen(
                     text = "Find in Stock",
                     icon = Icons.Default.Search,
                     onClick = {
-                        searchQuery = manualCode.trim()
+                        updateFilterState { it.copy(searchQuery = manualCode.trim()) }
                         scannedBarcodeValue = manualCode.trim()
                         showBarcodeScannerSheet = false
-                        feedbackBanner = "✓ Filtered stock by barcode $manualCode"
+                        showFeedback("Filtered stock by barcode $manualCode", VanijyaSnackbarType.INFO)
                     },
                     modifier = Modifier.weight(1f)
                 )
@@ -2356,7 +3342,7 @@ fun ItemsFoundationScreen(
                 onClick = {
                     val ids = filteredItems.map { it.id }
                     onBulkUpdatePricesAndTax(ids, priceDeltaPercent * 100, selectedNewTaxBps) { count ->
-                        feedbackBanner = "✓ Bulk updated $count item(s) and logged price history"
+                        showFeedback("Bulk updated $count item(s)", VanijyaSnackbarType.SUCCESS)
                     }
                     showBulkPriceTaxSheet = false
                 },
@@ -2389,7 +3375,7 @@ fun ItemsFoundationScreen(
                     isOutlined = true,
                     onClick = {
                         VanijyaCsvPorters.exportItemsCsvAndShare(context, itemsList, templateOnly = true)
-                        feedbackBanner = "✓ Shared downloadable Excel/CSV item template"
+                        showFeedback("Shared Excel/CSV item template", VanijyaSnackbarType.SUCCESS)
                     },
                     modifier = Modifier.weight(1f)
                 )
@@ -2399,7 +3385,7 @@ fun ItemsFoundationScreen(
                     isOutlined = true,
                     onClick = {
                         VanijyaCsvPorters.exportItemsCsvAndShare(context, itemsList, templateOnly = false)
-                        feedbackBanner = "✓ Exported ${itemsList.size} items to CSV/Excel"
+                        showFeedback("Exported ${itemsList.size} items to CSV/Excel", VanijyaSnackbarType.SUCCESS)
                     },
                     modifier = Modifier.weight(1f)
                 )
@@ -2413,7 +3399,7 @@ fun ItemsFoundationScreen(
                             items = itemsList,
                             metrics = stockMetrics
                         )
-                        feedbackBanner = "✓ Exported Stock Valuation PDF Report"
+                        showFeedback("Exported Stock Valuation PDF", VanijyaSnackbarType.SUCCESS)
                     },
                     modifier = Modifier.weight(1f)
                 )
@@ -2476,7 +3462,7 @@ fun ItemsFoundationScreen(
                 icon = Icons.Default.FileUpload,
                 onClick = {
                     onBulkImportItems(previewRows) { count ->
-                        feedbackBanner = "✓ Imported $count new items with opening stock ledger entries"
+                        showFeedback("Imported $count new items", VanijyaSnackbarType.SUCCESS)
                     }
                     showBulkImportExportSheet = false
                 },
@@ -2520,7 +3506,7 @@ fun ItemsFoundationScreen(
                     contentPadding = PaddingValues(12.dp),
                     onClick = {
                         showHsnDirectorySheet = false
-                        feedbackBanner = "✓ Selected ${if (hsn.isService) "SAC" else "HSN"} ${hsn.hsnCode} (GST ${hsn.defaultTaxRateBps / 100}%)"
+                        showFeedback("Selected ${if (hsn.isService) "SAC" else "HSN"} ${hsn.hsnCode} (GST ${hsn.defaultTaxRateBps / 100}%)", VanijyaSnackbarType.INFO)
                     }
                 ) {
                     Row(
@@ -2579,7 +3565,7 @@ fun ItemsFoundationScreen(
                 onClick = {
                     if (newCatName.isNotBlank()) {
                         onSaveCategory(newCatName, "Custom category")
-                        feedbackBanner = "✓ Created category '$newCatName'"
+                        showFeedback("Created category '$newCatName'", VanijyaSnackbarType.SUCCESS)
                         showAddCategoryOrGodownSheet = false
                     }
                 },
@@ -2621,7 +3607,7 @@ fun ItemsFoundationScreen(
                 onClick = {
                     if (newWhName.isNotBlank()) {
                         onSaveWarehouse(newWhName, newWhCode, newWhAddress, "Store Keeper", "")
-                        feedbackBanner = "✓ Added godown '$newWhName'"
+                        showFeedback("Added godown '$newWhName'", VanijyaSnackbarType.SUCCESS)
                         showAddCategoryOrGodownSheet = false
                     }
                 },

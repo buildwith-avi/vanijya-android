@@ -321,214 +321,66 @@ object VanijyaPdfExporter {
         party: PartyEntity,
         entries: List<PartyLedgerEntryEntity>,
         aging: AgingBreakdown,
-        dateRangeLabel: String
+        dateRangeLabel: String,
+        showVanijyaFooter: Boolean = true,
+        printSettings: com.example.core.pdf.PdfPrintSettings? = null,
+        shareImmediately: Boolean = true
     ): Result<File> = runCatching {
-        val pdfDocument = PdfDocument()
-        val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create() // A4 72dpi
-        val page = pdfDocument.startPage(pageInfo)
-        val canvas = page.canvas
-
-        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textSize = 18f
-            color = android.graphics.Color.rgb(27, 27, 47)
-        }
-        val subtitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-            textSize = 10f
-            color = android.graphics.Color.rgb(74, 83, 110)
-        }
-        val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textSize = 11f
-            color = android.graphics.Color.rgb(91, 63, 217)
-        }
-        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
-            textSize = 9.5f
-            color = android.graphics.Color.rgb(27, 27, 47)
-        }
-        val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.rgb(210, 215, 225)
-            strokeWidth = 1f
-        }
-
-        var y = 40f
-        val firmName = company?.businessName?.ifBlank { "Vanijya Business Vault" } ?: "Vanijya Business Vault"
-        canvas.drawText("$firmName — PARTY LEDGER STATEMENT", 36f, y, titlePaint)
-        y += 16f
-        canvas.drawText(
-            "GSTIN: ${company?.gstin?.ifBlank { "URD" } ?: "URD"} • State: ${company?.stateName ?: "Maharashtra"} • Period: $dateRangeLabel",
-            36f,
-            y,
-            subtitlePaint
+        val settings = printSettings ?: com.example.core.pdf.PdfPrintSettings(showVanijyaFooter = showVanijyaFooter)
+        val spec = com.example.core.pdf.SalesAndPartyReportPdfGenerators.buildPartyStatementSpec(
+            party = party,
+            entries = entries,
+            aging = aging,
+            periodLabel = dateRangeLabel
         )
-        y += 14f
-        canvas.drawLine(36f, y, 559f, y, linePaint)
-        y += 18f
-
-        // Party Metadata
-        canvas.drawText("Party: ${party.name} (${party.partyType})", 36f, y, headerPaint)
-        y += 14f
-        canvas.drawText(
-            "Phone: ${party.phone.ifBlank { "-" }} • GSTIN: ${party.gstin.ifBlank { "Unregistered" }} • PAN: ${party.pan.ifBlank { "-" }}",
-            36f,
-            y,
-            subtitlePaint
-        )
-        y += 14f
-        val netMoney = Money(abs(party.currentBalancePaise)).formatIndian()
-        val netDir = when {
-            party.currentBalancePaise > 0L -> "TO COLLECT (Receivable)"
-            party.currentBalancePaise < 0L -> "TO PAY (Payable)"
-            else -> "SETTLED"
-        }
-        canvas.drawText(
-            "Closing Balance: $netMoney [$netDir] • Credit Limit: ${Money(party.creditLimitPaise).formatIndian()} (${party.creditDays}d)",
-            36f,
-            y,
-            headerPaint
-        )
-        y += 16f
-
-        // Aging Summary Box
-        canvas.drawText(
-            "Aging Analysis:  0-30d: ${aging.bucket0To30.formatIndian()}  |  31-60d: ${aging.bucket31To60.formatIndian()}  |  61-90d: ${aging.bucket61To90.formatIndian()}  |  90+d: ${aging.bucket90Plus.formatIndian()}",
-            36f,
-            y,
-            subtitlePaint
-        )
-        y += 14f
-        canvas.drawLine(36f, y, 559f, y, linePaint)
-        y += 18f
-
-        // Table Header
-        canvas.drawText("DATE", 36f, y, headerPaint)
-        canvas.drawText("VOUCHER", 115f, y, headerPaint)
-        canvas.drawText("TYPE", 205f, y, headerPaint)
-        canvas.drawText("DEBIT (+)", 315f, y, headerPaint)
-        canvas.drawText("CREDIT (-)", 400f, y, headerPaint)
-        canvas.drawText("BALANCE", 485f, y, headerPaint)
-        y += 8f
-        canvas.drawLine(36f, y, 559f, y, linePaint)
-        y += 16f
-
-        val computed = PartyLedgerCalculator.computeRunningBalances(entries)
-        computed.take(28).forEach { entry ->
-            val dateStr = dateFormatter.format(Date(entry.entryDate))
-            val drStr = if (entry.debitPaise > 0L) Money(entry.debitPaise).formatIndian() else "-"
-            val crStr = if (entry.creditPaise > 0L) Money(entry.creditPaise).formatIndian() else "-"
-            val balSuffix = if (entry.runningBalancePaise >= 0L) "Dr" else "Cr"
-            val balStr = "${Money(abs(entry.runningBalancePaise)).formatIndian()} $balSuffix"
-
-            canvas.drawText(dateStr, 36f, y, bodyPaint)
-            canvas.drawText(entry.voucherNumber.take(12), 115f, y, bodyPaint)
-            canvas.drawText(entry.voucherType.take(14), 205f, y, bodyPaint)
-            canvas.drawText(drStr, 315f, y, bodyPaint)
-            canvas.drawText(crStr, 400f, y, bodyPaint)
-            canvas.drawText(balStr, 485f, y, bodyPaint)
-            y += 15f
-        }
-
-        y += 10f
-        canvas.drawLine(36f, y, 559f, y, linePaint)
-        y += 16f
-        canvas.drawText(
-            "Generated 100% offline by Vanijya on ${dateFormatter.format(Date())}",
-            36f,
-            y,
-            subtitlePaint
-        )
-
-        pdfDocument.finishPage(page)
-
-        val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val safePartyName = party.name.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(24)
-        val outFile = File(exportsDir, "Party_Statement_${safePartyName}.pdf")
-        FileOutputStream(outFile).use { out ->
-            pdfDocument.writeTo(out)
-        }
-        pdfDocument.close()
-
-        shareFileViaChooser(
+        val result = com.example.core.pdf.VanijyaReportPdfEngine.renderReportPdf(
             context = context,
-            file = outFile,
-            mimeType = "application/pdf",
-            chooserTitle = "Share Party Statement PDF (${party.name})",
-            subject = "Ledger Statement - ${party.name}"
+            company = company,
+            spec = spec,
+            printSettings = settings
         )
-        outFile
+        if (shareImmediately) {
+            shareFileViaChooser(
+                context = context,
+                file = result.file,
+                mimeType = "application/pdf",
+                chooserTitle = "Share Party Statement PDF (${party.name})",
+                subject = "Ledger Statement - ${party.name}"
+            )
+        }
+        result.file
     }
 
     fun exportAndShareStockSummaryPdf(
         context: Context,
         company: CompanyEntity?,
         items: List<ItemEntity>,
-        metrics: RealTimeStockMetrics
+        metrics: RealTimeStockMetrics,
+        showVanijyaFooter: Boolean = true,
+        printSettings: com.example.core.pdf.PdfPrintSettings? = null,
+        shareImmediately: Boolean = true
     ): Result<File> = runCatching {
-        val pdfDocument = PdfDocument()
-        val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
-        val page = pdfDocument.startPage(pageInfo)
-        val canvas = page.canvas
-
-        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textSize = 17f
-            color = android.graphics.Color.rgb(27, 27, 47)
-        }
-        val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textSize = 10.5f
-            color = android.graphics.Color.rgb(15, 181, 127)
-        }
-        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
-            textSize = 9.5f
-            color = android.graphics.Color.rgb(27, 27, 47)
-        }
-
-        var y = 40f
-        val firmName = company?.businessName?.ifBlank { "Vanijya Business Vault" } ?: "Vanijya Business Vault"
-        canvas.drawText("$firmName — STOCK VALUATION & LOW-STOCK REPORT", 36f, y, titlePaint)
-        y += 18f
-        canvas.drawText(
-            "Stock Value (Cost): ${metrics.totalStockValue.formatIndian()} • Low Stock SKUs: ${metrics.lowStockItems.size} • Expiring Batches: ${metrics.expiringBatches.size}",
-            36f,
-            y,
-            headerPaint
+        val settings = printSettings ?: com.example.core.pdf.PdfPrintSettings(showVanijyaFooter = showVanijyaFooter)
+        val spec = com.example.core.pdf.StockAndFinanceReportPdfGenerators.buildStockSummarySpec(
+            items = items,
+            metrics = metrics
         )
-        y += 22f
-
-        canvas.drawText("ITEM NAME", 36f, y, headerPaint)
-        canvas.drawText("HSN", 220f, y, headerPaint)
-        canvas.drawText("STOCK QTY", 285f, y, headerPaint)
-        canvas.drawText("PURCHASE", 375f, y, headerPaint)
-        canvas.drawText("SALE PRICE", 465f, y, headerPaint)
-        y += 16f
-
-        items.take(34).forEach { item ->
-            canvas.drawText(item.name.take(24), 36f, y, bodyPaint)
-            canvas.drawText(item.hsnSacCode.ifBlank { "-" }, 220f, y, bodyPaint)
-            canvas.drawText("${item.currentStockQty} ${item.primaryUnit}", 285f, y, bodyPaint)
-            canvas.drawText(Money(item.purchasePricePaise).formatIndian(), 375f, y, bodyPaint)
-            canvas.drawText(Money(item.salePricePaise).formatIndian(), 465f, y, bodyPaint)
-            y += 15f
-        }
-
-        pdfDocument.finishPage(page)
-        val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val outFile = File(exportsDir, "Vanijya_Stock_Valuation_Report.pdf")
-        FileOutputStream(outFile).use { out -> pdfDocument.writeTo(out) }
-        pdfDocument.close()
-
-        shareFileViaChooser(
+        val result = com.example.core.pdf.VanijyaReportPdfEngine.renderReportPdf(
             context = context,
-            file = outFile,
-            mimeType = "application/pdf",
-            chooserTitle = "Share Stock Valuation PDF",
-            subject = "Stock Valuation Report"
+            company = company,
+            spec = spec,
+            printSettings = settings
         )
-        outFile
+        if (shareImmediately) {
+            shareFileViaChooser(
+                context = context,
+                file = result.file,
+                mimeType = "application/pdf",
+                chooserTitle = "Share Stock Summary PDF",
+                subject = "Stock Summary Report"
+            )
+        }
+        result.file
     }
 
     fun sharePlainTextViaChooser(

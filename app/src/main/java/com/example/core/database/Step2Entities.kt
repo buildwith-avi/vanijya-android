@@ -18,7 +18,10 @@ import androidx.room.PrimaryKey
         Index("party_type"),
         Index("group_id"),
         Index("gstin"),
-        Index("is_deleted")
+        Index("is_deleted"),
+        Index(value = ["company_id", "is_deleted", "name"], name = "idx_party_company_deleted_name"),
+        Index(value = ["company_id", "is_deleted", "party_type", "name"], name = "idx_party_company_type_name"),
+        Index(value = ["company_id", "is_deleted", "phone"], name = "idx_party_company_phone")
     ]
 )
 data class PartyEntity(
@@ -108,7 +111,8 @@ data class PartyGroupEntity(
         Index("company_id"),
         Index("party_id"),
         Index("entry_date"),
-        Index("is_deleted")
+        Index("is_deleted"),
+        Index(value = ["company_id", "party_id", "is_deleted", "entry_date"], name = "idx_party_ledger_lookup")
     ]
 )
 data class PartyLedgerEntryEntity(
@@ -161,7 +165,11 @@ data class PartyCustomFieldEntity(
         Index("item_code"),
         Index("barcode"),
         Index("hsn_sac_code"),
-        Index("is_deleted")
+        Index("is_deleted"),
+        Index(value = ["company_id", "is_deleted", "name"], name = "idx_item_company_deleted_name"),
+        Index(value = ["company_id", "is_deleted", "item_code"], name = "idx_item_company_code"),
+        Index(value = ["company_id", "is_deleted", "barcode"], name = "idx_item_company_barcode"),
+        Index(value = ["company_id", "is_deleted", "category_name"], name = "idx_item_company_category")
     ]
 )
 data class ItemEntity(
@@ -351,7 +359,8 @@ data class WarehouseEntity(
         Index("item_id"),
         Index("warehouse_id"),
         Index("movement_date"),
-        Index("is_deleted")
+        Index("is_deleted"),
+        Index(value = ["company_id", "item_id", "is_deleted", "movement_date"], name = "idx_stock_ledger_lookup")
     ]
 )
 data class StockLedgerEntity(

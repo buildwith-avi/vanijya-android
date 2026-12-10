@@ -1,0 +1,47 @@
+# ============================================================================
+# Vanijya ART Baseline Profile (Startup + Scroll + Hot Calculation Paths)
+# Compiled into assets/dexopt/baseline.prof by AGP + installed via ProfileInstaller
+# ============================================================================
+
+# Application & Activity Cold Start
+HSPLcom/example/VanijyaApp;->onCreate()V
+HSPLcom/example/VanijyaApp;->getDatabaseInstance()Lcom/example/core/database/VanijyaDatabase;
+HSPLcom/example/VanijyaApp;->getCoreRepository()Lcom/example/core/database/CoreRepository;
+HSPLcom/example/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLcom/example/VanijyaViewModel;-><init>(Lcom/example/core/database/CoreRepository;)V
+
+# SQLCipher & Keystore Initialization
+HSPLcom/example/core/security/KeystoreSqlCipherManager;->createEncryptedOpenHelperFactory(Landroid/content/Context;)Landroidx/sqlite/db/SupportSQLiteOpenHelper$Factory;
+HSPLcom/example/core/security/KeystoreSqlCipherManager;->getOrCreateDatabasePassphrase(Landroid/content/Context;)[B
+HSPLcom/example/core/security/PinHasher;->verifyPin(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z
+HSPLcom/example/core/security/PinRateLimiter;->getStatus()Lcom/example/core/security/PinRateLimitStatus;
+
+# Room Database & Hot DAOs
+Lcom/example/core/database/VanijyaDatabase;
+Lcom/example/core/database/VanijyaDatabase_Impl;
+Lcom/example/core/database/CoreRepository;
+Lcom/example/core/database/Step2Dao;
+Lcom/example/core/database/Step3ADao;
+Lcom/example/core/database/Step9BDao;
+
+# Core Models & Money/GST Calculators (Hot Loops)
+Lcom/example/core/model/Money;
+Lcom/example/core/model/GstCalculationEngine;
+Lcom/example/core/model/IndianNumberToWords;
+Lcom/example/core/model/RolePermissionEvaluator;
+
+# Glass Design System & Navigation Shell (First Frame)
+Lcom/example/ui/theme/ThemeKt;
+Lcom/example/core/designsystem/VanijyaComponentsKt;
+Lcom/example/core/navigation/VanijyaNavigationKt;
+Lcom/example/feature/home/HomeDashboardScreenKt;
+Lcom/example/feature/sales/SalesFoundationScreenKt;
+Lcom/example/feature/sales/BillingComponentsKt;
+Lcom/example/feature/parties/PartiesFoundationScreenKt;
+Lcom/example/feature/items/ItemsFoundationScreenKt;
+Lcom/example/feature/security/LockScreenKt;
+
+# PDF Layout Engine
+Lcom/example/core/pdf/VanijyaPdfDocumentBuilder;
+Lcom/example/core/pdf/ClassicGstInvoicePdfGenerator;
+Lcom/example/core/pdf/VanijyaReportPdfEngine;

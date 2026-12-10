@@ -19,6 +19,9 @@ object SalesDocTypes {
     const val CREDIT_NOTE = "CREDIT_NOTE"
     const val DEBIT_NOTE = "DEBIT_NOTE"
     const val PAYMENT_IN = "PAYMENT_IN"
+    const val PAYMENT_OUT = "PAYMENT_OUT"
+
+    val salesRevenueTypes: Set<String> = setOf(TAX_INVOICE, BILL_OF_SUPPLY, CASH_SALE)
 
     fun displayLabel(docType: String): String = when (docType) {
         TAX_INVOICE -> "Tax Invoice"
@@ -31,18 +34,20 @@ object SalesDocTypes {
         PROFORMA -> "Proforma Invoice"
         DELIVERY_CHALLAN -> "Delivery Challan"
         CREDIT_NOTE -> "Sale Return / Credit Note"
-        DEBIT_NOTE -> "Debit Note"
+        DEBIT_NOTE -> "Purchase Return / Debit Note"
         PAYMENT_IN -> "Payment-In"
+        PAYMENT_OUT -> "Payment-Out"
         else -> docType.replace('_', ' ')
     }
 
     fun segmentForDocType(docType: String): String = when (docType) {
-        TAX_INVOICE, BILL_OF_SUPPLY, CASH_SALE, PURCHASE_BILL -> "Sales"
+        TAX_INVOICE, BILL_OF_SUPPLY, CASH_SALE -> "Sales"
+        PURCHASE_BILL -> "Purchases"
         ESTIMATE, PROFORMA -> "Quotations"
         SALE_ORDER, PURCHASE_ORDER -> "Orders"
         DELIVERY_CHALLAN -> "Challans"
         CREDIT_NOTE, DEBIT_NOTE -> "Returns"
-        PAYMENT_IN -> "Payments"
+        PAYMENT_IN, PAYMENT_OUT -> "Payments"
         else -> "Sales"
     }
 
@@ -56,6 +61,7 @@ object SalesDocTypes {
         CREDIT_NOTE -> "CREDIT_NOTE"
         DEBIT_NOTE -> "DEBIT_NOTE"
         PAYMENT_IN -> "PAYMENT_IN"
+        PAYMENT_OUT -> "PAYMENT_OUT"
         else -> docType
     }
 
@@ -72,11 +78,12 @@ object SalesDocTypes {
         CREDIT_NOTE -> "CN/26-27/"
         DEBIT_NOTE -> "DN/26-27/"
         PAYMENT_IN -> "RCPT/26-27/"
+        PAYMENT_OUT -> "PAY/26-27/"
         else -> "DOC/26-27/"
     }
 
     fun affectsStock(docType: String): Boolean =
-        docType in setOf(TAX_INVOICE, BILL_OF_SUPPLY, CASH_SALE, PURCHASE_BILL, DELIVERY_CHALLAN, CREDIT_NOTE)
+        docType in setOf(TAX_INVOICE, BILL_OF_SUPPLY, CASH_SALE, PURCHASE_BILL, DELIVERY_CHALLAN, CREDIT_NOTE, DEBIT_NOTE)
 
     fun isInwardStock(docType: String): Boolean =
         docType in setOf(CREDIT_NOTE, PURCHASE_BILL)
@@ -93,6 +100,7 @@ object SalesDocTypes {
         PURCHASE_ORDER -> PURCHASE_BILL
         DELIVERY_CHALLAN -> TAX_INVOICE
         TAX_INVOICE, BILL_OF_SUPPLY, CASH_SALE -> CREDIT_NOTE
+        PURCHASE_BILL -> DEBIT_NOTE
         else -> null
     }
 }

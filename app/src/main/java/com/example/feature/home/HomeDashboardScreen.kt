@@ -1,5 +1,9 @@
 package com.example.feature.home
 
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,10 +17,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,12 +48,14 @@ import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.AssignmentReturn
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Factory
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.ImportExport
 import androidx.compose.material.icons.filled.Inventory2
@@ -55,6 +64,7 @@ import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Percent
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PointOfSale
@@ -119,13 +129,43 @@ import com.example.core.designsystem.MiniTrendLine
 import com.example.core.designsystem.RingChart
 import com.example.core.designsystem.SectionHeader
 import com.example.core.designsystem.StatTile
+import com.example.core.designsystem.StatusChip
 import com.example.core.designsystem.VanijyaButton
 import com.example.core.designsystem.VanijyaWordmark
 import com.example.core.designsystem.vanijyaTextFieldColors
+import com.example.core.model.AttendanceCalculator
+import com.example.core.model.BankAccountCalculator
+import com.example.core.model.BudgetAlertEngine
+import com.example.core.model.BudgetAlertLevel
+import com.example.core.model.CashBankConstants
+import com.example.core.model.CashBookCalculator
+import com.example.core.model.ExpenseAnalyticsEngine
+import com.example.core.model.LoanEmiCalculator
 import com.example.core.model.Money
+import com.example.core.database.GstDueDateEntity
+import com.example.core.database.GstReturnSnapshotEntity
+import com.example.core.database.GstSettingEntity
+import com.example.core.model.GstConstants
+import com.example.core.model.GstFilingCalendarEngine
+import com.example.core.model.PayrollEngine
 import com.example.core.model.SalesDocTypes
+import com.example.core.model.Step5BConstants
+import com.example.core.model.Step6AConstants
+import com.example.core.model.Step6BConstants
+import com.example.core.model.AppModule
+import com.example.core.model.AdvanceTaxDueAlertState
+import com.example.core.model.BusinessInsightsEngine
+import com.example.core.model.LocalRolePermissions
+import com.example.core.backup.BackupHealthSummary
 import com.example.core.model.StockLedgerCalculator
+import com.example.feature.cash.CashBankDashboardSnapshot
+import com.example.feature.reports.BusinessInsightsCard
+import com.example.feature.settings.DashboardBackupHealthCard
+import com.example.feature.settings.FirstInvoiceBackupTipCard
+import com.example.feature.staff.StaffColorTokens
+import com.example.feature.staff.StaffScreenData
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import com.example.ui.theme.AmberSale
@@ -186,10 +226,42 @@ fun HomeDashboardScreen(
     transactions: List<TxnEntity> = emptyList(),
     payments: List<PaymentEntity> = emptyList(),
     cheques: List<ChequeEntity> = emptyList(),
-    reselectTrigger: Int = 0
+    reselectTrigger: Int = 0,
+    cashBankSnapshot: CashBankDashboardSnapshot = CashBankDashboardSnapshot(),
+    staffData: StaffScreenData = StaffScreenData(),
+    gstSettings: List<GstSettingEntity> = emptyList(),
+    gstDueDates: List<GstDueDateEntity> = emptyList(),
+    gstReturnSnapshots: List<GstReturnSnapshotEntity> = emptyList(),
+    advanceTaxDueAlert: AdvanceTaxDueAlertState? = null,
+    caPackReminder: com.example.core.model.CaPackReminderState? = null,
+    backupHealth: BackupHealthSummary? = null,
+    showFirstInvoiceBackupTip: Boolean = false,
+    onDismissFirstInvoiceBackupTip: () -> Unit = {},
+    onRestoreFirmFromBackup: (Uri, String, Long) -> Unit = { _, _, _ -> }
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val glass = LocalVanijyaGlass.current
+    val rolePerms = LocalRolePermissions.current
     val listState = rememberLazyListState()
+    val restoreFirmPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            var name = "backup.vbk"
+            var size = 0L
+            runCatching {
+                context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        val nIdx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        val sIdx = c.getColumnIndex(OpenableColumns.SIZE)
+                        if (nIdx >= 0) name = c.getString(nIdx).orEmpty().ifBlank { "backup.vbk" }
+                        if (sIdx >= 0) size = c.getLong(sIdx)
+                    }
+                }
+            }
+            onRestoreFirmFromBackup(uri, name, size)
+        }
+    }
 
     var showBusinessSwitcherSheet by rememberSaveable { mutableStateOf(false) }
     var showAddBusinessDialog by rememberSaveable { mutableStateOf(false) }
@@ -226,12 +298,18 @@ fun HomeDashboardScreen(
     }
     val activePreset = datePresets[selectedDateRangeIndex.coerceIn(0, datePresets.lastIndex)]
 
-    // Real firm-derived balances in integer paise (Long) using Indian grouping (e.g., 3,53,000.00)
-    val totalCash = remember(activeCompany?.id) { Money.fromRupees(1_42_500L) }
-    val primaryBankBalance = remember(activeCompany?.id) { Money.fromRupees(2_48_000L) }
-    val secondaryBankBalance = remember(activeCompany?.id) { Money.fromRupees(1_05_000L) }
-    val totalBankBalance = remember(primaryBankBalance, secondaryBankBalance) {
-        primaryBankBalance + secondaryBankBalance // ₹3,53,000.00
+    // Real Room-computed Cash & Bank balances in integer paise (Long) using Indian grouping
+    val totalCash = remember(cashBankSnapshot.cashEntries) {
+        Money(CashBookCalculator.totalCashBalancePaise(cashBankSnapshot.cashEntries))
+    }
+    val bankAccountSnapshots = remember(cashBankSnapshot.bankAccounts, cashBankSnapshot.bankEntries) {
+        BankAccountCalculator.computeAllAccountSnapshots(
+            accounts = cashBankSnapshot.bankAccounts,
+            allBankEntries = cashBankSnapshot.bankEntries
+        ).filter { it.account.isActive }
+    }
+    val totalBankBalance = remember(bankAccountSnapshots) {
+        Money(bankAccountSnapshots.sumOf { it.currentBalancePaise })
     }
 
     val nowMs = System.currentTimeMillis()
@@ -270,31 +348,48 @@ fun HomeDashboardScreen(
         }
     }
 
-    val rangeSales = remember(activeSalesDocsInRange, transactions, activePreset.multiplier) {
-        if (transactions.isNotEmpty()) {
-            Money(activeSalesDocsInRange.sumOf { it.grandTotalPaise })
-        } else {
-            Money.fromRupees(48_500L * activePreset.multiplier)
-        }
+    val rangeSales = remember(activeSalesDocsInRange) {
+        Money(activeSalesDocsInRange.sumOf { it.grandTotalPaise })
     }
-    val rangePurchases = remember(activePurchaseDocsInRange, activePreset.multiplier) {
-        val dbPur = activePurchaseDocsInRange.sumOf { it.grandTotalPaise }
-        if (dbPur > 0L) Money(dbPur) else Money.fromRupees(29_200L * activePreset.multiplier)
+    val rangePurchases = remember(activePurchaseDocsInRange) {
+        Money(activePurchaseDocsInRange.sumOf { it.grandTotalPaise })
     }
-    val rangeExpenses = remember(activePreset.multiplier) {
-        Money.fromRupees(4_650L * activePreset.multiplier)
+    val rangeExpensesPaise = remember(cashBankSnapshot.expenses, rangeStartMs, rangeEndMs) {
+        cashBankSnapshot.expenses
+            .filter { !it.isDeleted && it.expenseDate in rangeStartMs..rangeEndMs }
+            .sumOf { it.amountPaise }
     }
-    val rangeProfit = remember(activeSalesDocsInRange, transactions, rangeSales, rangePurchases, rangeExpenses) {
-        if (transactions.isNotEmpty()) {
-            Money(activeSalesDocsInRange.sumOf { it.grossProfitPaise })
-        } else {
-            rangeSales - rangePurchases - rangeExpenses
-        }
+    val rangeOtherIncomePaise = remember(cashBankSnapshot.otherIncomes, rangeStartMs, rangeEndMs) {
+        cashBankSnapshot.otherIncomes
+            .filter { !it.isDeleted && it.incomeDate in rangeStartMs..rangeEndMs }
+            .sumOf { it.amountPaise }
+    }
+    val rangeExpenses = remember(rangeExpensesPaise) { Money(rangeExpensesPaise) }
+    val rangeProfit = remember(activeSalesDocsInRange, rangeOtherIncomePaise, rangeExpensesPaise) {
+        Money(activeSalesDocsInRange.sumOf { it.grossProfitPaise } + rangeOtherIncomePaise - rangeExpensesPaise)
+    }
+    val expenseRangeAnalytics = remember(cashBankSnapshot.expenses, rangeStartMs, rangeEndMs) {
+        ExpenseAnalyticsEngine.compute(
+            allExpenses = cashBankSnapshot.expenses,
+            categories = emptyList(),
+            periodStartMs = rangeStartMs,
+            periodEndMs = if (rangeEndMs == Long.MAX_VALUE) nowMs else rangeEndMs,
+            nowMs = nowMs
+        )
+    }
+    val currentMonthKey = remember { Step5BConstants.monthKeyFor(System.currentTimeMillis()) }
+    val triggeredBudgetAlerts = remember(cashBankSnapshot.budgets, cashBankSnapshot.expenses, currentMonthKey) {
+        BudgetAlertEngine.getTriggeredAlerts(
+            BudgetAlertEngine.evaluateMonthBudgets(cashBankSnapshot.budgets, cashBankSnapshot.expenses, currentMonthKey)
+        )
+    }
+    val dueLoanEmis = remember(cashBankSnapshot.loans, cashBankSnapshot.loanSchedules) {
+        LoanEmiCalculator.dueOrOverdueEmis(cashBankSnapshot.loans, cashBankSnapshot.loanSchedules)
     }
 
     val activeParties = remember(parties) { parties.filter { !it.isDeleted } }
     val topToCollectParties = remember(activeParties) {
-        val dbReceivables = activeParties
+        activeParties
             .filter { it.currentBalancePaise > 0L }
             .sortedByDescending { it.currentBalancePaise }
             .take(3)
@@ -305,21 +400,13 @@ fun HomeDashboardScreen(
                     amount = Money(it.currentBalancePaise)
                 )
             }
-        dbReceivables.ifEmpty {
-            listOf(
-                PartyDuePreview("Mehta Kirana & Traders", "Due in 3 days", Money.fromRupees(64_500L)),
-                PartyDuePreview("Shree Balaji Distributors", "Overdue 5 days", Money.fromRupees(42_800L)),
-                PartyDuePreview("Patel Hardware Mart", "Due today", Money.fromRupees(28_200L))
-            )
-        }
     }
-    val totalToCollect = remember(activeParties, topToCollectParties) {
-        val sumFromDb = activeParties.filter { it.currentBalancePaise > 0L }.sumOf { it.currentBalancePaise }
-        if (sumFromDb > 0L) Money(sumFromDb) else Money(topToCollectParties.sumOf { it.amount.paise })
+    val totalToCollect = remember(activeParties) {
+        Money(activeParties.filter { it.currentBalancePaise > 0L }.sumOf { it.currentBalancePaise })
     }
 
     val topToPayParties = remember(activeParties) {
-        val dbPayables = activeParties
+        activeParties
             .filter { it.currentBalancePaise < 0L }
             .sortedBy { it.currentBalancePaise }
             .take(3)
@@ -330,65 +417,68 @@ fun HomeDashboardScreen(
                     amount = Money(-it.currentBalancePaise)
                 )
             }
-        dbPayables.ifEmpty {
-            listOf(
-                PartyDuePreview("Hindustan Agro Supply Co.", "Due in 2 days", Money.fromRupees(51_000L)),
-                PartyDuePreview("Apex Packaging Industries", "Overdue 4 days", Money.fromRupees(24_600L)),
-                PartyDuePreview("Narmada Logistics", "Due in 6 days", Money.fromRupees(11_900L))
-            )
-        }
     }
-    val totalToPay = remember(activeParties, topToPayParties) {
-        val sumFromDb = activeParties.filter { it.currentBalancePaise < 0L }.sumOf { -it.currentBalancePaise }
-        if (sumFromDb > 0L) Money(sumFromDb) else Money(topToPayParties.sumOf { it.amount.paise })
+    val totalToPay = remember(activeParties) {
+        Money(activeParties.filter { it.currentBalancePaise < 0L }.sumOf { -it.currentBalancePaise })
     }
 
     val dateFmt = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
-    val recentInvoices = remember(transactions, prefs.invoicePrefix) {
-        val dbDocs = transactions.filter { !it.isDeleted }.take(5).map { doc ->
+    val recentInvoices = remember(transactions) {
+        transactions.filter { !it.isDeleted }.take(5).map { doc ->
             InvoicePreview(
                 number = doc.docNumber,
                 party = doc.partyName,
                 date = dateFmt.format(Date(doc.txnDate)),
                 amount = Money(doc.grandTotalPaise),
                 status = doc.status,
-                isSale = doc.docType != SalesDocTypes.CREDIT_NOTE
-            )
-        }
-        dbDocs.ifEmpty {
-            listOf(
-                InvoicePreview("${prefs.invoicePrefix}0108", "Mehta Kirana & Traders", "Today, 02:15 PM", Money.fromRupees(24_500L), "Paid", true),
-                InvoicePreview("${prefs.invoicePrefix}0107", "Shree Balaji Distributors", "Yesterday", Money.fromRupees(42_800L), "Partial", true),
-                InvoicePreview("${prefs.invoicePrefix}0106", "Patel Hardware Mart", "11 Nov 2026", Money.fromRupees(28_200L), "Unpaid", true),
-                InvoicePreview("PUR-2026-044", "Apex Packaging Industries", "08 Nov 2026", Money.fromRupees(24_600L), "Overdue", false)
+                isSale = doc.docType !in setOf(SalesDocTypes.CREDIT_NOTE, SalesDocTypes.PURCHASE_BILL, SalesDocTypes.DEBIT_NOTE)
             )
         }
     }
 
-    val allFeatureTiles = remember {
+    val allFeatureTiles = remember(rolePerms) {
         listOf(
             FeatureTileItem("Reports", "GST, P&L & Ledgers", Icons.Default.Assessment, VioletPrimary, "reports"),
             FeatureTileItem("Items and Stock", "Batches & HSN", Icons.Default.Inventory2, EmeraldPrimary, "stock"),
+            FeatureTileItem("Production", "Raw to Finished", Icons.Default.Factory, AmberSale, "production"),
             FeatureTileItem("Cash and Bank", "Accounts & UPI", Icons.Default.AccountBalanceWallet, PurchaseBlue, "cash"),
             FeatureTileItem("Expenses", "GST & Direct", Icons.Default.Receipt, CoralError, "expenses"),
-            FeatureTileItem("Staff and Payroll", "Attendance & Slips", Icons.Default.Badge, VioletPrimary, "staff"),
+            FeatureTileItem("Staff and Payroll", "Attendance & Staff", Icons.Default.Badge, VioletPrimary, "staff"),
+            FeatureTileItem("Payroll", "Runs, Pay & Slips", Icons.Default.Payments, EmeraldPrimary, "payroll"),
             FeatureTileItem("GST", "GSTR-1, 3B & HSN", Icons.Default.Percent, GoldPrimary, "gst"),
+            FeatureTileItem("Tax and ITR", "ITR, TDS & Assets", Icons.Default.AccountBalance, VioletPrimary, "tax_itr"),
             FeatureTileItem("Day Book", "Daily Register", Icons.Default.MenuBook, AmberSale, "daybook"),
+            FeatureTileItem("Business Tools", "GST, EMI & Units", Icons.Default.Calculate, EmeraldPrimary, "tools"),
             FeatureTileItem("Backup and Restore", ".vbk Archive", Icons.Default.Backup, EmeraldPrimary, "backup"),
             FeatureTileItem("Import/Export", "PDF, CSV & Excel", Icons.Default.ImportExport, PurchaseBlue, "import_export"),
             FeatureTileItem("Settings", "Theme, GST & Security", Icons.Default.Settings, GoldPrimary, "settings")
-        )
+        ).filter { tile ->
+            when (tile.route) {
+                "reports", "daybook" -> rolePerms.canView(AppModule.REPORTS)
+                "stock", "production", "import_export" -> rolePerms.canView(AppModule.ITEMS)
+                "cash" -> rolePerms.canView(AppModule.CASH_BANK)
+                "expenses" -> rolePerms.canView(AppModule.EXPENSES)
+                "staff" -> rolePerms.canView(AppModule.STAFF_PAYROLL)
+                "payroll" -> rolePerms.canViewPayroll
+                "gst" -> rolePerms.canView(AppModule.GST)
+                "tax_itr" -> rolePerms.canView(AppModule.REPORTS) || rolePerms.canView(AppModule.GST)
+                "backup" -> rolePerms.canAccessBackup
+                "settings" -> rolePerms.canAccessSettings
+                else -> true
+            }
+        }
     }
 
     val stockMetrics = remember(items, itemBatches) {
         StockLedgerCalculator.computeRealTimeStockMetrics(items, itemBatches)
     }
-    val totalStockValue = remember(items, stockMetrics, activeCompany?.id) {
-        if (items.isNotEmpty()) stockMetrics.totalStockValue else Money.fromRupees(4_86_000L)
+    val totalStockValue = remember(stockMetrics) {
+        stockMetrics.totalStockValue
     }
-    val lowStockCount = if (items.isNotEmpty()) stockMetrics.lowStockItems.size else 3
-    val expiringStockCount = if (items.isNotEmpty() || itemBatches.isNotEmpty()) stockMetrics.expiringBatches.size else 2
+    val lowStockCount = stockMetrics.lowStockItems.size
+    val expiringStockCount = stockMetrics.expiringBatches.size
 
+    val navBottomPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     LazyColumn(
         state = listState,
         modifier = Modifier
@@ -398,7 +488,7 @@ fun HomeDashboardScreen(
             start = 16.dp,
             end = 16.dp,
             top = 12.dp,
-            bottom = 136.dp
+            bottom = 136.dp + navBottomPad
         ),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -487,7 +577,7 @@ fun HomeDashboardScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = prefs.activeUserRole.displayName,
+                                text = rolePerms.displayRoleLabel,
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
@@ -511,6 +601,81 @@ fun HomeDashboardScreen(
                             tint = GoldPrimary,
                             modifier = Modifier.size(18.dp)
                         )
+                    }
+                }
+            }
+        }
+
+        // 2B. STOCK ALERTS STRIP (Low Stock & Expiring Soon — routes directly to Stock segments)
+        if (lowStockCount > 0 || expiringStockCount > 0) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dashboard_stock_alert_strip"),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (lowStockCount > 0) {
+                        Surface(
+                            color = GoldPrimary.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(16.dp))
+                                .border(1.dp, GoldPrimary.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                                .clickable { onNavigateToRoute("stock_low_stock") }
+                                .testTag("dashboard_alert_low_stock")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "$lowStockCount Low Stock",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = GoldPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "View",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    if (expiringStockCount > 0) {
+                        Surface(
+                            color = AmberSale.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(16.dp))
+                                .border(1.dp, AmberSale.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                                .clickable { onNavigateToRoute("stock_expiring") }
+                                .testTag("dashboard_alert_expiring")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "$expiringStockCount Expiring Soon",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = AmberSale,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "View",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -615,7 +780,7 @@ fun HomeDashboardScreen(
                     )
                 }
 
-                // Expandable Individual Bank Accounts
+                // Expandable Individual Bank Accounts (real Room-backed accounts & balances)
                 AnimatedVisibility(visible = expandBankAccounts) {
                     Column(
                         modifier = Modifier
@@ -624,61 +789,52 @@ fun HomeDashboardScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         HorizontalDivider(color = glass.subtleDivider)
-                        val primaryBankLabel = activeCompany?.bankName?.ifBlank { "HDFC Bank Current A/C" }
-                            ?: "HDFC Bank Current A/C"
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.AccountBalance,
-                                    contentDescription = primaryBankLabel,
-                                    tint = PurchaseBlue,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "$primaryBankLabel ••4821",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                            AmountText(
-                                amount = primaryBankBalance,
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                decimals = prefs.decimalPlaces,
-                                masked = prefs.hideAmounts
+                        if (bankAccountSnapshots.isEmpty()) {
+                            Text(
+                                text = "No active bank accounts yet — tap card to add a bank account",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.AccountBalance,
-                                    contentDescription = "ICICI Merchant UPI Settlement",
-                                    tint = EmeraldPrimary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "ICICI Merchant OD / UPI ••9014",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
+                        } else {
+                            bankAccountSnapshots.forEachIndexed { idx, snap ->
+                                val acc = snap.account
+                                val iconTint = if (acc.isDefault || idx == 0) PurchaseBlue else EmeraldPrimary
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("hero_bank_account_row_${acc.id}"),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.AccountBalance,
+                                            contentDescription = acc.accountName,
+                                            tint = iconTint,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "${acc.accountName} ${CashBankConstants.maskAccountNumber(acc.accountNumber)}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    AmountText(
+                                        amount = Money(snap.currentBalancePaise),
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = if (snap.currentBalancePaise >= 0L) MaterialTheme.colorScheme.onSurface else CoralError,
+                                        decimals = prefs.decimalPlaces,
+                                        masked = prefs.hideAmounts
+                                    )
+                                }
                             }
-                            AmountText(
-                                amount = secondaryBankBalance,
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                decimals = prefs.decimalPlaces,
-                                masked = prefs.hideAmounts
-                            )
                         }
                     }
                 }
@@ -735,36 +891,42 @@ fun HomeDashboardScreen(
             }
         }
 
-        // 5. QUICK ACTIONS ROW: Sale (amber/orange), Purchase (blue), Quotation (grey/silver), More ("All actions" sheet)
+        // 5. QUICK ACTIONS ROW (role-gated)
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                GlassTile(
-                    label = stringResource(R.string.quick_sale),
-                    icon = Icons.Default.PointOfSale,
-                    accentColor = AmberSale,
-                    onClick = { onNavigateToRoute("billing_new_sale") },
-                    modifier = Modifier.weight(1f),
-                    testTag = "quick_action_sale"
-                )
-                GlassTile(
-                    label = stringResource(R.string.quick_purchase),
-                    icon = Icons.Default.ShoppingCart,
-                    accentColor = PurchaseBlue,
-                    onClick = { onNavigateToRoute("billing_new_purchase") },
-                    modifier = Modifier.weight(1f),
-                    testTag = "quick_action_purchase"
-                )
-                GlassTile(
-                    label = stringResource(R.string.quick_quotation),
-                    icon = Icons.Default.Description,
-                    accentColor = QuotationSlate,
-                    onClick = { onNavigateToRoute("billing_new_quotation") },
-                    modifier = Modifier.weight(1f),
-                    testTag = "quick_action_quotation"
-                )
+                if (rolePerms.canCreate(AppModule.SALES)) {
+                    GlassTile(
+                        label = stringResource(R.string.quick_sale),
+                        icon = Icons.Default.PointOfSale,
+                        accentColor = AmberSale,
+                        onClick = { onNavigateToRoute("billing_new_sale") },
+                        modifier = Modifier.weight(1f),
+                        testTag = "quick_action_sale"
+                    )
+                }
+                if (rolePerms.canCreate(AppModule.PURCHASES)) {
+                    GlassTile(
+                        label = stringResource(R.string.quick_purchase),
+                        icon = Icons.Default.ShoppingCart,
+                        accentColor = PurchaseBlue,
+                        onClick = { onNavigateToRoute("billing_new_purchase") },
+                        modifier = Modifier.weight(1f),
+                        testTag = "quick_action_purchase"
+                    )
+                }
+                if (rolePerms.canCreate(AppModule.SALES)) {
+                    GlassTile(
+                        label = stringResource(R.string.quick_quotation),
+                        icon = Icons.Default.Description,
+                        accentColor = QuotationSlate,
+                        onClick = { onNavigateToRoute("billing_new_quotation") },
+                        modifier = Modifier.weight(1f),
+                        testTag = "quick_action_quotation"
+                    )
+                }
                 GlassTile(
                     label = stringResource(R.string.nav_more),
                     icon = Icons.Default.GridView,
@@ -776,12 +938,12 @@ fun HomeDashboardScreen(
             }
         }
 
-        // 6. SUMMARY GLASS TILES (Swipeable horizontal row: Sales, Purchases, Expenses, Profit for selected range)
+        // 6. SUMMARY GLASS TILES (role-gated: purchase & profit hidden from Salesperson)
         item {
             SectionHeader(
                 title = "${activePreset.label} Summary",
-                actionText = activePreset.changeVsPrev,
-                onActionClick = { onNavigateToRoute("reports") }
+                actionText = if (rolePerms.canView(AppModule.REPORTS)) activePreset.changeVsPrev else null,
+                onActionClick = if (rolePerms.canView(AppModule.REPORTS)) ({ onNavigateToRoute("reports") }) else null
             )
             Spacer(modifier = Modifier.height(6.dp))
             LazyRow(
@@ -790,71 +952,97 @@ fun HomeDashboardScreen(
                     .testTag("dashboard_summary_tiles_row"),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                item {
-                    StatTile(
-                        title = stringResource(R.string.todays_sales),
-                        amount = rangeSales,
-                        icon = Icons.AutoMirrored.Filled.TrendingUp,
-                        accentColor = EmeraldPrimary,
-                        subtitle = "GST Invoices",
-                        changeBadge = "+18.4%",
-                        showTrendLine = true,
-                        isPositiveTrend = true,
-                        masked = prefs.hideAmounts,
-                        decimals = prefs.decimalPlaces,
-                        onClick = { onNavigateToRoute("billing") },
-                        modifier = Modifier.width(210.dp)
-                    )
+                if (rolePerms.canView(AppModule.SALES)) {
+                    item {
+                        StatTile(
+                            title = stringResource(R.string.todays_sales),
+                            amount = rangeSales,
+                            icon = Icons.AutoMirrored.Filled.TrendingUp,
+                            accentColor = EmeraldPrimary,
+                            subtitle = "GST Invoices",
+                            changeBadge = "+18.4%",
+                            showTrendLine = true,
+                            isPositiveTrend = true,
+                            masked = prefs.hideAmounts,
+                            decimals = prefs.decimalPlaces,
+                            onClick = { onNavigateToRoute("billing") },
+                            modifier = Modifier.width(210.dp)
+                        )
+                    }
                 }
-                item {
-                    StatTile(
-                        title = stringResource(R.string.todays_purchases),
-                        amount = rangePurchases,
-                        icon = Icons.Default.ShoppingCart,
-                        accentColor = PurchaseBlue,
-                        subtitle = "Supplier Bills",
-                        changeBadge = "+6.2%",
-                        showTrendLine = true,
-                        isPositiveTrend = false,
-                        masked = prefs.hideAmounts,
-                        decimals = prefs.decimalPlaces,
-                        onClick = { onNavigateToRoute("billing") },
-                        modifier = Modifier.width(210.dp)
-                    )
+                if (rolePerms.canView(AppModule.PURCHASES)) {
+                    item {
+                        StatTile(
+                            title = stringResource(R.string.todays_purchases),
+                            amount = rangePurchases,
+                            icon = Icons.Default.ShoppingCart,
+                            accentColor = PurchaseBlue,
+                            subtitle = "Supplier Bills",
+                            changeBadge = "+6.2%",
+                            showTrendLine = true,
+                            isPositiveTrend = false,
+                            masked = prefs.hideAmounts,
+                            decimals = prefs.decimalPlaces,
+                            onClick = { onNavigateToRoute("purchases") },
+                            modifier = Modifier.width(210.dp)
+                        )
+                    }
                 }
-                item {
-                    StatTile(
-                        title = stringResource(R.string.todays_expenses),
-                        amount = rangeExpenses,
-                        icon = Icons.AutoMirrored.Filled.TrendingDown,
-                        accentColor = CoralError,
-                        subtitle = "Direct & Indirect",
-                        changeBadge = "-3.1%",
-                        showTrendLine = true,
-                        isPositiveTrend = false,
-                        masked = prefs.hideAmounts,
-                        decimals = prefs.decimalPlaces,
-                        onClick = { onNavigateToRoute("expenses") },
-                        modifier = Modifier.width(210.dp)
-                    )
+                if (rolePerms.canView(AppModule.EXPENSES)) {
+                    item {
+                        StatTile(
+                            title = stringResource(R.string.todays_expenses),
+                            amount = rangeExpenses,
+                            icon = Icons.AutoMirrored.Filled.TrendingDown,
+                            accentColor = CoralError,
+                            subtitle = "Direct & Indirect",
+                            changeBadge = expenseRangeAnalytics.changePercentText,
+                            showTrendLine = true,
+                            isPositiveTrend = !expenseRangeAnalytics.isIncrease,
+                            masked = prefs.hideAmounts,
+                            decimals = prefs.decimalPlaces,
+                            onClick = { onNavigateToRoute("expenses") },
+                            modifier = Modifier.width(210.dp).testTag("dashboard_tile_expenses")
+                        )
+                    }
                 }
-                item {
-                    StatTile(
-                        title = stringResource(R.string.todays_profit),
-                        amount = rangeProfit,
-                        icon = Icons.Default.Savings,
-                        accentColor = GoldPrimary,
-                        subtitle = "Net Margin",
-                        changeBadge = "+24.0%",
-                        showTrendLine = true,
-                        isPositiveTrend = true,
-                        masked = prefs.hideAmounts,
-                        decimals = prefs.decimalPlaces,
-                        onClick = { onNavigateToRoute("reports") },
-                        modifier = Modifier.width(210.dp)
-                    )
+                if (rolePerms.canViewPurchasePriceAndProfit) {
+                    item {
+                        StatTile(
+                            title = stringResource(R.string.todays_profit),
+                            amount = rangeProfit,
+                            icon = Icons.Default.Savings,
+                            accentColor = if (rangeProfit.paise >= 0L) GoldPrimary else CoralError,
+                            subtitle = if (rangeOtherIncomePaise > 0L) "Incl. Other Income" else "Net Margin",
+                            changeBadge = if (rangeProfit.paise >= 0L) "Net +" else "Net -",
+                            showTrendLine = true,
+                            isPositiveTrend = rangeProfit.paise >= 0L,
+                            masked = prefs.hideAmounts,
+                            decimals = prefs.decimalPlaces,
+                            onClick = { onNavigateToRoute("reports") },
+                            modifier = Modifier.width(210.dp).testTag("dashboard_tile_profit")
+                        )
+                    }
                 }
             }
+        }
+
+        // 6A. LOCAL BUSINESS INSIGHTS CARD (Zero network; taps open matching report)
+        item {
+            val dashboardInsights = remember(transactions, cashBankSnapshot.txnLines, items, parties, cashBankSnapshot.expenses) {
+                BusinessInsightsEngine.computeInsights(
+                    transactions = transactions,
+                    txnLines = cashBankSnapshot.txnLines,
+                    items = items,
+                    parties = parties,
+                    expenses = cashBankSnapshot.expenses
+                )
+            }
+            BusinessInsightsCard(
+                insights = dashboardInsights,
+                hideAmounts = prefs.hideAmounts,
+                onOpenReport = { reportId -> onNavigateToRoute("reports_open:$reportId") }
+            )
         }
 
         // 6B. GLASS "STOCK" SUMMARY TILE (Stock Value, Low-Stock Count, Expiring Count -> opens Items and Stock)
@@ -901,20 +1089,22 @@ fun HomeDashboardScreen(
                             )
                         }
                     }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = stringResource(R.string.stock_value_label),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        AmountText(
-                            amount = totalStockValue,
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = EmeraldPrimary,
-                            decimals = prefs.decimalPlaces,
-                            masked = prefs.hideAmounts,
-                            animateCountUp = true
-                        )
+                    if (rolePerms.canViewPurchasePriceAndProfit) {
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = stringResource(R.string.stock_value_label),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            AmountText(
+                                amount = totalStockValue,
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                color = EmeraldPrimary,
+                                decimals = prefs.decimalPlaces,
+                                masked = prefs.hideAmounts,
+                                animateCountUp = true
+                            )
+                        }
                     }
                 }
 
@@ -931,7 +1121,10 @@ fun HomeDashboardScreen(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
                             .border(1.dp, GoldPrimary.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                            .clickable { onNavigateToRoute("stock_low_stock") }
+                            .testTag("dashboard_stock_low_pill")
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -955,7 +1148,10 @@ fun HomeDashboardScreen(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
                             .border(1.dp, AmberSale.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                            .clickable { onNavigateToRoute("stock_expiring") }
+                            .testTag("dashboard_stock_expiring_pill")
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -972,6 +1168,252 @@ fun HomeDashboardScreen(
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 color = AmberSale
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 6B. ATTENDANCE SNAPSHOT TILE (Live Step 6A Room Attendance Summary)
+        item {
+            val todayKey = remember { Step6AConstants.toDateKey(System.currentTimeMillis()) }
+            val attendanceSummary = remember(
+                staffData.employees,
+                staffData.attendanceRecords,
+                staffData.holidays,
+                todayKey
+            ) {
+                AttendanceCalculator.computeDaySummary(
+                    employees = staffData.employees,
+                    attendanceRecords = staffData.attendanceRecords,
+                    holidays = staffData.holidays,
+                    dateKey = todayKey
+                )
+            }
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("dashboard_attendance_snapshot_card"),
+                cornerRadius = 24.dp,
+                accentTint = EmeraldPrimary,
+                contentPadding = PaddingValues(16.dp),
+                onClick = { onNavigateToRoute("staff") }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(EmeraldPrimary.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Badge,
+                                contentDescription = "Attendance Snapshot",
+                                tint = EmeraldPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = "Attendance Snapshot",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (attendanceSummary.totalActiveStaff == 0) {
+                                    "Add employees to track daily attendance"
+                                } else {
+                                    "${attendanceSummary.totalActiveStaff} active staff • Today"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Surface(
+                        color = EmeraldPrimary.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .border(1.dp, EmeraldPrimary.copy(alpha = 0.4f), RoundedCornerShape(999.dp))
+                            .clickable { onNavigateToRoute("staff") }
+                            .testTag("dashboard_mark_attendance_cta")
+                    ) {
+                        Text(
+                            text = "Mark Attendance",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = EmeraldPrimary,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val presentCount = attendanceSummary.presentCount + attendanceSummary.lateCount + attendanceSummary.halfDayCount
+                    val absentCount = attendanceSummary.absentCount + attendanceSummary.leaveCount
+                    val unmarkedCount = attendanceSummary.unmarkedCount
+                    listOf(
+                        Triple("Present", "$presentCount", EmeraldPrimary),
+                        Triple("Absent / Leave", "$absentCount", CoralError),
+                        Triple("Unmarked", "$unmarkedCount", AmberSale)
+                    ).forEach { (label, countText, tint) ->
+                        Surface(
+                            color = tint.copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .border(1.dp, tint.copy(alpha = 0.30f), RoundedCornerShape(14.dp))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalAlignment = Alignment.Start
+                            ) {
+                                Text(
+                                    text = countText,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = tint,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 6C. PAYROLL SUMMARY GLASS TILE (role-gated by canViewPayroll)
+        if (rolePerms.canViewPayroll) item {
+            val nowCal = remember { Calendar.getInstance() }
+            val currYear = nowCal.get(Calendar.YEAR)
+            val currMonth = nowCal.get(Calendar.MONTH) + 1
+            val thisMonthKey = remember(currYear, currMonth) { Step6AConstants.toMonthKey(currYear, currMonth) }
+            val thisMonthLabel = remember(currYear, currMonth) { Step6AConstants.formatMonthLabel(currYear, currMonth) }
+            val currentRun = remember(staffData.payrollRuns, thisMonthKey) {
+                staffData.payrollRuns.firstOrNull { !it.isDeleted && it.monthKey == thisMonthKey }
+            }
+            val activeStaff = remember(staffData.employees) {
+                staffData.employees.filter { !it.isDeleted && it.status == Step6AConstants.STATUS_ACTIVE }
+            }
+            val estimatedNetPaise = remember(activeStaff) {
+                activeStaff.sumOf { it.monthlyNetPaise }
+            }
+            val displayNetPaise = currentRun?.totalNetPaise ?: estimatedNetPaise
+            val displayPaidPaise = currentRun?.totalPaidPaise ?: 0L
+            val displayPendingPaise = currentRun?.totalPendingPaise ?: displayNetPaise
+            val statusLabel = currentRun?.let { Step6BConstants.runStatusLabel(it.status) } ?: "Not Run"
+            val statusColor = currentRun?.let { StaffColorTokens.colorForPayrollStatus(it.status) } ?: AmberSale
+
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("dashboard_payroll_summary_tile"),
+                cornerRadius = 24.dp,
+                accentTint = VioletPrimary,
+                contentPadding = PaddingValues(16.dp),
+                onClick = { onNavigateToRoute("payroll") }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(VioletPrimary.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Payments,
+                                contentDescription = "Payroll Summary",
+                                tint = VioletPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = "Payroll Summary",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "$thisMonthLabel • ${currentRun?.employeeCount ?: activeStaff.size} staff",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    StatusChip(text = statusLabel, color = statusColor)
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        Triple("Net Payable", displayNetPaise, VioletPrimary),
+                        Triple("Paid", displayPaidPaise, EmeraldPrimary),
+                        Triple("Pending", displayPendingPaise, if (displayPendingPaise > 0L) AmberSale else EmeraldPrimary)
+                    ).forEach { (label, paise, tint) ->
+                        Surface(
+                            color = tint.copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .border(1.dp, tint.copy(alpha = 0.30f), RoundedCornerShape(14.dp))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalAlignment = Alignment.Start
+                            ) {
+                                AmountText(
+                                    amount = Money(paise),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = tint,
+                                    decimals = 0,
+                                    masked = prefs.hideAmounts
+                                )
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -1227,13 +1669,234 @@ fun HomeDashboardScreen(
             val chequesDueCount = if (cheques.isNotEmpty()) {
                 cheques.count { !it.isDeleted && (it.status == "IN_HAND" || it.status == "DEPOSITED") }
             } else 1
-            val alerts = listOf(
-                Triple("Low Stock ($lowStockCount SKUs)", GoldPrimary, "items"),
-                Triple("Expiring Items ($expiringStockCount Batches)", AmberSale, "items"),
-                Triple("Overdue Invoices ($overdueCount Bills)", CoralError, "billing"),
-                Triple("Cheques Due ($chequesDueCount Pending)", PurchaseBlue, "billing_cheques"),
-                Triple("Backup Ready (.vbk Vault)", EmeraldPrimary, "backup")
-            )
+            val payrollSetting = remember(staffData.payrollSettings, activeCompany) {
+                PayrollEngine.resolveActiveSetting(
+                    settings = staffData.payrollSettings,
+                    companyId = activeCompany?.id ?: "default_company",
+                    asOfMs = nowMs
+                )
+            }
+            val payrollDueAlert = remember(staffData.employees, staffData.payrollRuns, payrollSetting, nowMs) {
+                PayrollEngine.evaluatePayrollDueAlert(
+                    employees = staffData.employees,
+                    payrollRuns = staffData.payrollRuns,
+                    setting = payrollSetting,
+                    nowMs = nowMs
+                )
+            }
+            val gstEffectiveSetting = remember(gstSettings, activeCompany) {
+                GstConstants.effectiveSetting(
+                    settings = gstSettings,
+                    asOfMs = nowMs,
+                    companyId = activeCompany?.id.orEmpty(),
+                    company = activeCompany
+                )
+            }
+            val gstDueAlert = remember(gstEffectiveSetting, gstDueDates, gstReturnSnapshots, nowMs) {
+                GstFilingCalendarEngine.evaluateNextDueAlert(
+                    setting = gstEffectiveSetting,
+                    dueRules = gstDueDates,
+                    snapshots = gstReturnSnapshots,
+                    nowMs = nowMs
+                )
+            }
+            val gstFilingStatusLabel = remember(gstEffectiveSetting, gstDueAlert) {
+                when {
+                    gstEffectiveSetting.registrationType.equals("UNREGISTERED", ignoreCase = true) -> "Unregistered"
+                    gstDueAlert.status == "OVERDUE" -> "Overdue"
+                    gstDueAlert.status == "DUE_SOON" -> "Due soon"
+                    gstDueAlert.hasAlert -> "Upcoming"
+                    else -> "Filed"
+                }
+            }
+            val gstFilingStatusAccent = when (gstFilingStatusLabel) {
+                "Overdue" -> CoralError
+                "Due soon" -> AmberSale
+                "Filed" -> EmeraldPrimary
+                else -> PurchaseBlue
+            }
+            val nextTaxDueText = remember(advanceTaxDueAlert, gstDueAlert) {
+                val dateFmt = java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.ENGLISH)
+                when {
+                    advanceTaxDueAlert != null && advanceTaxDueAlert.hasAlert ->
+                        "${advanceTaxDueAlert.instalmentLabel} • Due ${advanceTaxDueAlert.dueDateLabel}"
+                    gstDueAlert.hasAlert ->
+                        "${gstDueAlert.returnType} • Due ${dateFmt.format(java.util.Date(gstDueAlert.dueDateMs))}"
+                    else -> "No immediate tax due"
+                }
+            }
+
+            // 8A. TAX AND COMPLIANCE TILE (Step 7B-3)
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("dashboard_tax_compliance_tile"),
+                cornerRadius = 22.dp,
+                accentTint = VioletPrimary,
+                contentPadding = PaddingValues(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AccountBalance,
+                            contentDescription = "Tax and compliance",
+                            tint = VioletPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = "Tax and compliance",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Surface(
+                        color = gstFilingStatusAccent.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.border(
+                            1.dp,
+                            gstFilingStatusAccent.copy(alpha = 0.45f),
+                            RoundedCornerShape(12.dp)
+                        )
+                    ) {
+                        Text(
+                            text = "GST: $gstFilingStatusLabel",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = gstFilingStatusAccent,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Next due: $nextTaxDueText",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        color = VioletPrimary.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .border(1.dp, VioletPrimary.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onNavigateToRoute("tax_itr") }
+                            .testTag("dashboard_open_tax_hub_btn")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Open Tax Hub",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = VioletPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    if (caPackReminder?.shouldRemind == true) {
+                        Surface(
+                            color = EmeraldPrimary.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .border(1.dp, EmeraldPrimary.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onNavigateToRoute("tax_ca_pack") }
+                                .testTag("dashboard_prepare_ca_pack_btn")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Text(
+                                    text = "Prepare CA Pack",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = EmeraldPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+
+            val alerts = buildList {
+                if (caPackReminder?.shouldRemind == true) {
+                    add(Triple("Prepare your CA Pack (${caPackReminder.targetFyCode})", EmeraldPrimary, "tax_ca_pack"))
+                }
+                if (advanceTaxDueAlert != null && advanceTaxDueAlert.hasAlert) {
+                    val advAccent = when {
+                        advanceTaxDueAlert.isOverdue -> CoralError
+                        advanceTaxDueAlert.daysUntilDue <= 7 -> AmberSale
+                        else -> PurchaseBlue
+                    }
+                    add(Triple(advanceTaxDueAlert.message, advAccent, "tax_itr"))
+                }
+                if (gstDueAlert.hasAlert) {
+                    val gstAccent = when (gstDueAlert.status) {
+                        "OVERDUE" -> CoralError
+                        "DUE_SOON" -> AmberSale
+                        else -> PurchaseBlue
+                    }
+                    add(Triple(gstDueAlert.message, gstAccent, "gst"))
+                }
+                if (payrollDueAlert.isDue) {
+                    add(Triple(payrollDueAlert.message, CoralError, "payroll"))
+                }
+                triggeredBudgetAlerts.forEach { st ->
+                    val isOver = st.alertLevel == BudgetAlertLevel.EXCEEDED_100
+                    add(
+                        Triple(
+                            "${st.categoryName} Budget ${st.utilizationPercent}%",
+                            if (isOver) CoralError else AmberSale,
+                            "expenses"
+                        )
+                    )
+                }
+                if (dueLoanEmis.isNotEmpty()) {
+                    val overdueEmis = dueLoanEmis.count {
+                        LoanEmiCalculator.effectiveScheduleStatus(it.second) == Step5BConstants.SCHEDULE_OVERDUE
+                    }
+                    add(
+                        Triple(
+                            if (overdueEmis > 0) "Loan EMI Overdue ($overdueEmis)" else "Loan EMI Due (${dueLoanEmis.size})",
+                            if (overdueEmis > 0) CoralError else AmberSale,
+                            "loans"
+                        )
+                    )
+                }
+                add(Triple("Low Stock ($lowStockCount SKUs)", GoldPrimary, "items"))
+                add(Triple("Expiring Items ($expiringStockCount Batches)", AmberSale, "items"))
+                add(Triple("Overdue Invoices ($overdueCount Bills)", CoralError, "billing"))
+                add(Triple("Cheques Due ($chequesDueCount Pending)", PurchaseBlue, "billing_cheques"))
+                add(Triple("Backup Ready (.vbk Vault)", EmeraldPrimary, "backup"))
+            }
             LazyRow(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1268,6 +1931,25 @@ fun HomeDashboardScreen(
                         }
                     }
                 }
+            }
+        }
+
+        // 8B. FIRST-INVOICE BACKUP TIP & DASHBOARD BACKUP HEALTH CARD
+        if (showFirstInvoiceBackupTip) {
+            item {
+                FirstInvoiceBackupTipCard(
+                    onBackupNow = { onNavigateToRoute("backup") },
+                    onDismiss = onDismissFirstInvoiceBackupTip
+                )
+            }
+        }
+        if (backupHealth != null) {
+            item {
+                DashboardBackupHealthCard(
+                    health = backupHealth,
+                    onOpenBackupScreen = { onNavigateToRoute("backup") },
+                    onBackupNow = { onNavigateToRoute("backup") }
+                )
             }
         }
 
@@ -1338,8 +2020,8 @@ fun HomeDashboardScreen(
         ) {
             val allActions = listOf(
                 Triple("Payment In", Icons.Default.ArrowDownward, "billing_payment_in"),
-                Triple("Payment Out", Icons.Default.ArrowUpward, "billing"),
-                Triple("Expense", Icons.Default.Receipt, "expenses"),
+                Triple("Payment Out", Icons.Default.ArrowUpward, "billing_payment_out"),
+                Triple("Expense", Icons.Default.Receipt, "expenses_new"),
                 Triple("Sale Order", Icons.AutoMirrored.Filled.ReceiptLong, "billing_sale_order"),
                 Triple("Delivery Challan", Icons.Default.LocalShipping, "billing_challan"),
                 Triple("Sale Return", Icons.Default.AssignmentReturn, "billing_return"),
@@ -1384,14 +2066,47 @@ fun HomeDashboardScreen(
             val dueText = if (topDueParty != null) {
                 "${topDueParty.amount.formatIndian(decimals = prefs.decimalPlaces)} due from ${topDueParty.name}"
             } else {
-                "₹42,800 overdue from Shree Balaji Distributors"
+                "All party bills are settled"
             }
-            val notifications = listOf(
-                Triple("Due Payments", dueText, EmeraldPrimary to "parties"),
-                Triple("Low Stock Alert", "$lowStockCount SKUs below reorder level in Godown", GoldPrimary to "items"),
-                Triple("Batch Expiry Warning", "$expiringStockCount batches expiring within 60 days", AmberSale to "items"),
-                Triple("Backup Reminder", "Export encrypted .vbk archive to local storage", PurchaseBlue to "backup")
-            )
+            val lowStockText = if (lowStockCount > 0) {
+                "$lowStockCount SKU(s) below reorder level in Godown"
+            } else {
+                "All items above reorder level"
+            }
+            val expiringText = if (expiringStockCount > 0) {
+                "$expiringStockCount batch(es) expiring within 60 days"
+            } else {
+                "No batches expiring within 60 days"
+            }
+            val notifications = buildList {
+                if (caPackReminder?.shouldRemind == true) {
+                    add(
+                        Triple(
+                            caPackReminder.title,
+                            "${caPackReminder.subtitle} (${caPackReminder.targetFyCode})",
+                            EmeraldPrimary to "tax_ca_pack"
+                        )
+                    )
+                }
+                if (advanceTaxDueAlert != null && advanceTaxDueAlert.hasAlert) {
+                    val advAccent = when {
+                        advanceTaxDueAlert.isOverdue -> CoralError
+                        advanceTaxDueAlert.daysUntilDue <= 7 -> AmberSale
+                        else -> PurchaseBlue
+                    }
+                    add(
+                        Triple(
+                            "Advance Tax: ${advanceTaxDueAlert.instalmentLabel} (${advanceTaxDueAlert.fyCode})",
+                            "${advanceTaxDueAlert.message} • Due ${advanceTaxDueAlert.dueDateLabel}. Tap to open Tax & ITR.",
+                            advAccent to "tax_itr"
+                        )
+                    )
+                }
+                add(Triple("Due Payments", dueText, EmeraldPrimary to "parties"))
+                add(Triple("Low Stock Alert", lowStockText, GoldPrimary to "stock"))
+                add(Triple("Batch Expiry Warning", expiringText, AmberSale to "stock"))
+                add(Triple("Backup Reminder", "Export encrypted .vbk archive to local storage", PurchaseBlue to "backup"))
+            }
             notifications.forEach { (title, desc, meta) ->
                 val (accent, route) = meta
                 GlassCard(
@@ -1513,6 +2228,17 @@ fun HomeDashboardScreen(
                     showAddBusinessDialog = true
                 },
                 modifier = Modifier.fillMaxWidth()
+            )
+            VanijyaButton(
+                text = "Restore from backup",
+                icon = Icons.Default.Backup,
+                isOutlined = true,
+                onClick = {
+                    showBusinessSwitcherSheet = false
+                    restoreFirmPicker.launch(arrayOf("*/*"))
+                },
+                modifier = Modifier.fillMaxWidth(),
+                testTag = "home_switch_firm_restore_btn"
             )
         }
     }

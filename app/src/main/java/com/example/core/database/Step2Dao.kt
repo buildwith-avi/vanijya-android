@@ -76,6 +76,9 @@ interface Step2Dao {
     @Query("SELECT * FROM party_ledger_entry WHERE party_id = :partyId AND is_deleted = 0 ORDER BY entry_date ASC, created_at ASC")
     fun observePartyLedgerEntries(partyId: String): Flow<List<PartyLedgerEntryEntity>>
 
+    @Query("SELECT * FROM party_ledger_entry WHERE company_id = :companyId AND is_deleted = 0 ORDER BY entry_date ASC, created_at ASC")
+    suspend fun getAllPartyLedgerEntriesNow(companyId: String): List<PartyLedgerEntryEntity>
+
     @Query("SELECT * FROM party_ledger_entry WHERE party_id = :partyId AND is_deleted = 0 ORDER BY entry_date ASC, created_at ASC")
     suspend fun getPartyLedgerEntriesNow(partyId: String): List<PartyLedgerEntryEntity>
 
@@ -243,6 +246,9 @@ interface Step2Dao {
     @Query("SELECT * FROM item_batch WHERE company_id = :companyId AND is_deleted = 0 ORDER BY expiry_date ASC")
     fun observeItemBatches(companyId: String): Flow<List<ItemBatchEntity>>
 
+    @Query("SELECT * FROM item_batch WHERE company_id = :companyId AND is_deleted = 0 ORDER BY expiry_date ASC")
+    suspend fun getItemBatchesNow(companyId: String): List<ItemBatchEntity>
+
     @Query("SELECT * FROM item_batch WHERE item_id = :itemId AND is_deleted = 0 ORDER BY expiry_date ASC")
     suspend fun getBatchesForItemNow(itemId: String): List<ItemBatchEntity>
 
@@ -288,6 +294,9 @@ interface Step2Dao {
     // Stock Ledger
     @Query("SELECT * FROM stock_ledger WHERE company_id = :companyId AND is_deleted = 0 ORDER BY movement_date DESC, created_at DESC")
     fun observeStockLedger(companyId: String): Flow<List<StockLedgerEntity>>
+
+    @Query("SELECT * FROM stock_ledger WHERE company_id = :companyId AND is_deleted = 0 ORDER BY movement_date ASC, created_at ASC")
+    suspend fun getAllStockLedgerNow(companyId: String): List<StockLedgerEntity>
 
     @Query("SELECT * FROM stock_ledger WHERE item_id = :itemId AND is_deleted = 0 ORDER BY movement_date ASC, created_at ASC")
     suspend fun getStockLedgerForItemNow(itemId: String): List<StockLedgerEntity>

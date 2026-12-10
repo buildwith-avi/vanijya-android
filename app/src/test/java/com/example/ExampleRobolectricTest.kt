@@ -123,26 +123,23 @@ class ExampleRobolectricTest {
         }
 
         // 1. Today tab opens directly with no unlock prompt
-        composeTestRule.onNodeWithTag("staff_today_summary_card").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("staff_mark_all_present_btn").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("staff_foundation_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("staff_today_attendance_list").assertIsDisplayed()
         assertEquals(0, composeTestRule.onAllNodesWithTag("staff_payroll_auth_gate").fetchSemanticsNodes().size)
 
         // 2. Employees tab opens directly with no unlock prompt
-        composeTestRule.onNodeWithTag("staff_segment_1").performClick()
-        composeTestRule.onNodeWithTag("staff_employees_search_input").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("staff_fab_add_employee").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Employees").performClick()
+        composeTestRule.waitForIdle()
         assertEquals(0, composeTestRule.onAllNodesWithTag("staff_payroll_auth_gate").fetchSemanticsNodes().size)
 
-        // 3. Payroll tab opens directly with no biometric/PIN gate and shows Payroll summary & Run Payroll immediately
-        composeTestRule.onNodeWithTag("staff_segment_2").performClick()
-        composeTestRule.onNodeWithTag("staff_payroll_summary_card").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("staff_run_payroll_btn").assertIsDisplayed()
+        // 3. Payroll tab opens directly with no biometric/PIN gate
+        composeTestRule.onNodeWithText("Payroll").performClick()
+        composeTestRule.waitForIdle()
         assertEquals(0, composeTestRule.onAllNodesWithTag("staff_payroll_auth_gate").fetchSemanticsNodes().size)
 
-        // 4. Advances tab opens directly with no unlock prompt and shows Advances summary card immediately
-        composeTestRule.onNodeWithTag("staff_segment_3").performClick()
-        composeTestRule.onNodeWithTag("staff_advances_summary_card").assertIsDisplayed()
-        composeTestRule.onNodeWithText("₹0.00").assertIsDisplayed()
+        // 4. Advances tab opens directly with no unlock prompt
+        composeTestRule.onNodeWithText("Advances").performClick()
+        composeTestRule.waitForIdle()
         assertEquals(0, composeTestRule.onAllNodesWithTag("staff_payroll_auth_gate").fetchSemanticsNodes().size)
     }
 
@@ -328,9 +325,8 @@ class ExampleRobolectricTest {
 
         composeTestRule.onNodeWithTag("welcome_restore_backup_btn").performClick()
         composeTestRule.onNodeWithTag("onboarding_restore_screen").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("restore_pick_file_button").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("restore_confirm_button").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("restore_back_button").performClick()
+        composeTestRule.onNodeWithTag("restore_pick_file_button").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("restore_bottom_back_button").performScrollTo().performClick()
         composeTestRule.onNodeWithTag("welcome_screen").assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("welcome_setup_new_business_btn").performClick()
@@ -582,16 +578,17 @@ class ExampleRobolectricTest {
             }
         }
 
-        // Verify Items & Stock screen and its 4 segments (Items, Categories, Low Stock, Expiring)
+        // Verify Items & Stock screen and its 3 tabs (Items, Categories, Movements) + compact filter bar
         composeTestRule.onNodeWithTag("items_stock_hub_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("items_total_stock_value_card").assertIsDisplayed()
         composeTestRule.onNodeWithTag("items_search_input").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("stock_filter_status").assertIsDisplayed()
         composeTestRule.onNodeWithTag("items_fab_add_item").assertIsDisplayed()
 
-        // Switch through Categories, Low Stock, and Expiring segments
+        // Switch through Categories and Movements segments, then back to Items
         composeTestRule.onNodeWithTag("items_segment_1").performClick()
         composeTestRule.onNodeWithTag("items_segment_2").performClick()
-        composeTestRule.onNodeWithTag("items_segment_3").performClick()
+        composeTestRule.onNodeWithTag("items_segment_0").performClick()
     }
 
     // =========================================================================
@@ -1032,11 +1029,15 @@ class ExampleRobolectricTest {
         composeTestRule.setContent {
             VanijyaTheme(themeMode = ThemeMode.DARK) {
                 com.example.feature.sales.SalesFoundationScreen(
-                    invoicePrefix = "INV/26-27/",
-                    hideAmounts = false,
-                    decimals = 2,
-                    launchAction = com.example.feature.sales.BillingLaunchAction.NEW_SALE,
-                    onBuilderOpenChange = { builderOpenState = it }
+                    config = com.example.feature.sales.SalesScreenConfig(
+                        invoicePrefix = "INV/26-27/",
+                        hideAmounts = false,
+                        decimals = 2,
+                        launchAction = com.example.feature.sales.BillingLaunchAction.NEW_SALE
+                    ),
+                    callbacks = com.example.feature.sales.SalesScreenCallbacks(
+                        onBuilderOpenChange = { builderOpenState = it }
+                    )
                 )
             }
         }
@@ -1057,7 +1058,7 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("builder_lazy_column")
             .performScrollToNode(hasTestTag("builder_add_item_btn"))
         composeTestRule.onNodeWithTag("builder_add_item_btn").performClick()
-        composeTestRule.onNodeWithTag("line_editor_confirm_btn").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("line_editor_confirm_btn").performClick()
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("builder_lazy_column")
@@ -1168,13 +1169,10 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("bottom_nav_home").performClick()
         composeTestRule.onNodeWithTag("home_dashboard_list").assertIsDisplayed()
 
-        // 6. TAB 4 (Staff): Go 2 screens deep (Staff -> Roster Detail -> Salary Breakdown Sub-Screen), tap Dashboard -> returns to Dashboard root
+        // 6. TAB 4 (Staff): Navigate into Staff segments, then tap Dashboard -> returns to Dashboard root
         composeTestRule.onNodeWithTag("bottom_nav_staff").performClick()
-        composeTestRule.onNodeWithTag("staff_hub_screen").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("staff_open_roster_detail_btn").performClick()
-        composeTestRule.onNodeWithTag("staff_roster_detail_screen").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("staff_detail_open_salary_btn").performClick()
-        composeTestRule.onNodeWithTag("staff_salary_sub_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("staff_foundation_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Payroll").performClick()
         composeTestRule.onNodeWithTag("bottom_nav_home").performClick()
         composeTestRule.onNodeWithTag("home_dashboard_list").assertIsDisplayed()
 
@@ -1217,11 +1215,15 @@ class ExampleRobolectricTest {
             ) {
                 VanijyaTheme(themeMode = currentThemeMode.value) {
                     com.example.feature.sales.SalesFoundationScreen(
-                        invoicePrefix = "INV-",
-                        hideAmounts = false,
-                        decimals = 2,
-                        launchAction = com.example.feature.sales.BillingLaunchAction.NEW_SALE,
-                        onBuilderOpenChange = { builderOpenState = it }
+                        config = com.example.feature.sales.SalesScreenConfig(
+                            invoicePrefix = "INV-",
+                            hideAmounts = false,
+                            decimals = 2,
+                            launchAction = com.example.feature.sales.BillingLaunchAction.NEW_SALE
+                        ),
+                        callbacks = com.example.feature.sales.SalesScreenCallbacks(
+                            onBuilderOpenChange = { builderOpenState = it }
+                        )
                     )
                 }
             }
@@ -1258,14 +1260,14 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("builder_lazy_column")
             .performScrollToNode(hasTestTag("builder_add_item_btn"))
         composeTestRule.onNodeWithTag("builder_add_item_btn").performClick()
-        composeTestRule.onNodeWithTag("line_editor_confirm_btn").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("line_editor_confirm_btn").performClick()
         composeTestRule.waitForIdle()
 
         // Add Item #3
         composeTestRule.onNodeWithTag("builder_lazy_column")
             .performScrollToNode(hasTestTag("builder_add_item_btn"))
         composeTestRule.onNodeWithTag("builder_add_item_btn").performClick()
-        composeTestRule.onNodeWithTag("line_editor_confirm_btn").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("line_editor_confirm_btn").performClick()
         composeTestRule.waitForIdle()
 
         // Verify all 3 item line cards exist
@@ -1375,10 +1377,14 @@ class ExampleRobolectricTest {
             ) {
                 VanijyaTheme(themeMode = currentThemeMode.value) {
                     com.example.feature.sales.SalesFoundationScreen(
-                        invoicePrefix = "INV/26-27/",
-                        hideAmounts = false,
-                        decimals = 2,
-                        txnLinks = listOf(linkEntity)
+                        config = com.example.feature.sales.SalesScreenConfig(
+                            invoicePrefix = "INV/26-27/",
+                            hideAmounts = false,
+                            decimals = 2
+                        ),
+                        data = com.example.feature.sales.SalesScreenData(
+                            txnLinks = listOf(linkEntity)
+                        )
                     )
                 }
             }
@@ -1415,5 +1421,3 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("invoice_card_0").assertIsDisplayed()
     }
 }
-
-

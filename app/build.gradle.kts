@@ -12,8 +12,8 @@ android {
     applicationId = "com.aistudio.vanijya.kxpqzm"
     minSdk = 26
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0.0"
+    versionCode = libs.versions.appVersionCode.get().toInt()
+    versionName = libs.versions.appVersionName.get()
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -40,6 +40,7 @@ android {
     release {
       isCrunchPngs = false
       isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
@@ -59,7 +60,17 @@ android {
     compose = true
     buildConfig = true
   }
-  testOptions { unitTests { isIncludeAndroidResources = true } }
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+      all {
+        it.systemProperty(
+          "robolectric.dependency.repo.url",
+          "https://maven-central.storage-download.googleapis.com/maven2"
+        )
+      }
+    }
+  }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
@@ -73,7 +84,8 @@ ksp {
   arg("dagger.hilt.android.internal.disableAndroidSuperclassValidation", "true")
 }
 
-// CI / Lint Verification: Fail build if android.permission.INTERNET appears in any merged manifest
+// CI / Security Verification: Fail build if any network permission appears in merged manifests,
+// if allowBackup/cleartext hardening is missing, or if any cloud/network SDK enters the dependency graph.
 abstract class VerifyNoInternetPermissionTask : org.gradle.api.DefaultTask() {
   @get:org.gradle.api.tasks.Internal
   abstract val mergedManifestDir: org.gradle.api.file.DirectoryProperty
@@ -81,32 +93,99 @@ abstract class VerifyNoInternetPermissionTask : org.gradle.api.DefaultTask() {
   @get:org.gradle.api.tasks.InputFile
   abstract val sourceManifest: org.gradle.api.file.RegularFileProperty
 
+  @get:org.gradle.api.tasks.Input
+  abstract val resolvedArtifacts: org.gradle.api.provider.ListProperty<String>
+
   @org.gradle.api.tasks.TaskAction
   fun verify() {
+    val forbiddenPermissions = listOf(
+      "android.permission.INTERNET",
+      "android.permission.ACCESS_NETWORK_STATE",
+      "android.permission.CHANGE_NETWORK_STATE",
+      "android.permission.ACCESS_WIFI_STATE",
+      "android.permission.CHANGE_WIFI_STATE"
+    )
     val srcFile = sourceManifest.get().asFile
-    if (srcFile.exists() && srcFile.readText().contains("android.permission.INTERNET")) {
-      throw GradleException("OFFLINE VIOLATION: android.permission.INTERNET declared in src/main/AndroidManifest.xml")
+    if (srcFile.exists()) {
+      val srcText = srcFile.readText()
+      if (srcText.contains("android.permission.INTERNET") && !srcText.contains("tools:node=\"remove\"")) {
+        throw GradleException("OFFLINE VIOLATION: android.permission.INTERNET declared in src/main/AndroidManifest.xml without tools:node=\"remove\"")
+      }
+      if (!srcText.contains("android:allowBackup=\"false\"")) {
+        throw GradleException("SECURITY VIOLATION: android:allowBackup=\"false\" missing from AndroidManifest.xml")
+      }
+      if (!srcText.contains("android:usesCleartextTraffic=\"false\"")) {
+        throw GradleException("SECURITY VIOLATION: android:usesCleartextTraffic=\"false\" missing from AndroidManifest.xml")
+      }
     }
     val intermediatesDir = mergedManifestDir.get().asFile
     if (intermediatesDir.exists()) {
       intermediatesDir.walkTopDown()
         .filter { it.isFile && it.name == "AndroidManifest.xml" }
         .forEach { manifestFile ->
-          if (manifestFile.readText().contains("android.permission.INTERNET")) {
-            throw GradleException(
-              "OFFLINE VIOLATION: android.permission.INTERNET found in merged manifest: ${manifestFile.absolutePath}"
-            )
+          val text = manifestFile.readText()
+          forbiddenPermissions.forEach { perm ->
+            if (text.contains(perm)) {
+              throw GradleException(
+                "OFFLINE VIOLATION: $perm found in merged manifest: ${manifestFile.absolutePath}"
+              )
+            }
+          }
+          if (!text.contains("android:allowBackup=\"false\"")) {
+            throw GradleException("SECURITY VIOLATION: allowBackup=\"false\" missing in merged manifest: ${manifestFile.absolutePath}")
+          }
+          if (!text.contains("android:usesCleartextTraffic=\"false\"")) {
+            throw GradleException("SECURITY VIOLATION: usesCleartextTraffic=\"false\" missing in merged manifest: ${manifestFile.absolutePath}")
           }
         }
+    }
+
+    val forbiddenTokens = listOf(
+      "com.google.firebase",
+      "com.squareup.okhttp",
+      "com.squareup.retrofit",
+      "com.google.android.gms:play-services",
+      "io.ktor:ktor-client",
+      "com.android.volley",
+      "io.sentry",
+      "com.amplitude",
+      "com.mixpanel",
+      "crashlytics",
+      "analytics"
+    )
+    resolvedArtifacts.get().forEach { coord ->
+      val lower = coord.lowercase()
+      forbiddenTokens.forEach { token ->
+        if (lower.contains(token)) {
+          throw GradleException("OFFLINE DEPENDENCY VIOLATION: Forbidden network/cloud library '$coord' found in runtime classpath")
+        }
+      }
     }
   }
 }
 
 val verifyNoInternetPermission = tasks.register<VerifyNoInternetPermissionTask>("verifyNoInternetPermission") {
   group = "verification"
-  description = "Fails if android.permission.INTERNET is present in any merged AndroidManifest.xml"
+  description = "Fails if any network permission, cleartext/backup misconfig, or cloud/network SDK appears"
   mergedManifestDir.set(layout.buildDirectory.dir("intermediates/merged_manifest"))
   sourceManifest.set(layout.projectDirectory.file("src/main/AndroidManifest.xml"))
+  resolvedArtifacts.set(
+    providers.provider {
+      val coords = mutableSetOf<String>()
+      listOf("debugRuntimeClasspath", "releaseRuntimeClasspath").forEach { cfgName ->
+        configurations.findByName(cfgName)?.incoming?.resolutionResult?.allComponents?.forEach { comp ->
+          comp.moduleVersion?.let { mv -> coords.add("${mv.group}:${mv.name}:${mv.version}") }
+        }
+      }
+      coords.toList().sorted()
+    }
+  )
+}
+
+tasks.register("verifyOfflineSecurity") {
+  group = "verification"
+  description = "Alias for verifyNoInternetPermission offline manifest and dependency audit"
+  dependsOn(verifyNoInternetPermission)
 }
 
 tasks.matching { it.name.startsWith("process") && it.name.endsWith("MainManifest") }.configureEach {
@@ -146,8 +225,13 @@ dependencies {
   implementation(libs.hilt.android)
   implementation(libs.androidx.room.ktx)
   implementation(libs.androidx.room.runtime)
+  implementation(libs.androidx.room.paging)
+  implementation(libs.androidx.paging.runtime)
+  implementation(libs.androidx.paging.compose)
+  implementation(libs.androidx.profileinstaller)
   implementation(libs.sqlcipher.android)
   implementation(libs.androidx.sqlite.ktx)
+  implementation(libs.androidx.work.runtime.ktx)
   // implementation(libs.coil.compose)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)

@@ -1,6 +1,9 @@
 package com.example.ui.theme
 
 import android.app.Activity
+import android.app.ActivityManager
+import android.content.Context
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
@@ -12,8 +15,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -33,7 +38,8 @@ data class VanijyaGlassColors(
     val elevatedFill: Color,
     val borderStart: Color,
     val borderEnd: Color,
-    val subtleSurface: Color
+    val subtleSurface: Color,
+    val reduceGlassEffects: Boolean = false
 ) {
     val backgroundGradientStart: Color get() = bgGradientStart
     val backgroundGradientMid: Color get() = bgGradientMid
@@ -47,6 +53,14 @@ data class VanijyaGlassColors(
     val pillFill: Color get() = subtleSurface
     val subtleDivider: Color get() = borderEnd
     val shadowColor: Color get() = if (isDark) Color(0x55000000) else Color(0x1F1E293B)
+
+    val statusVioletText: Color get() = if (isDark) StatusVioletTextDark else StatusVioletTextLight
+    val statusBlueText: Color get() = if (isDark) StatusBlueTextDark else StatusBlueTextLight
+    val statusEmeraldText: Color get() = if (isDark) StatusEmeraldTextDark else StatusEmeraldTextLight
+    val statusGoldText: Color get() = if (isDark) StatusGoldTextDark else StatusGoldTextLight
+    val statusRedText: Color get() = if (isDark) StatusRedTextDark else StatusRedTextLight
+    val statusCoralText: Color get() = if (isDark) StatusCoralTextDark else StatusCoralTextLight
+    val statusAmberText: Color get() = if (isDark) StatusAmberTextDark else StatusAmberTextLight
 }
 
 val LocalVanijyaGlass = staticCompositionLocalOf {
@@ -63,17 +77,18 @@ val LocalVanijyaGlass = staticCompositionLocalOf {
         elevatedFill = GlassFillDarkElevated,
         borderStart = GlassBorderDarkStart,
         borderEnd = GlassBorderDarkEnd,
-        subtleSurface = Color(0x1FFFFFFF)
+        subtleSurface = Color(0x1FFFFFFF),
+        reduceGlassEffects = false
     )
 }
 
 private val LightColorScheme = lightColorScheme(
     primary = VioletPrimary,
-    onPrimary = Color.White,
+    onPrimary = BrandOnDarkSurface,
     primaryContainer = VioletSoftContainerLight,
     onPrimaryContainer = IndigoDeep,
     secondary = EmeraldPrimary,
-    onSecondary = Color.White,
+    onSecondary = BrandOnDarkSurface,
     secondaryContainer = EmeraldContainerLight,
     onSecondaryContainer = Color(0xFF053826),
     tertiary = GoldPrimary,
@@ -81,7 +96,7 @@ private val LightColorScheme = lightColorScheme(
     tertiaryContainer = GoldContainerLight,
     onTertiaryContainer = Color(0xFF3A2800),
     error = CoralError,
-    onError = Color.White,
+    onError = BrandOnDarkSurface,
     errorContainer = CoralContainerLight,
     onErrorContainer = Color(0xFF4A0E0E),
     background = LightBackground,
@@ -98,7 +113,10 @@ private val LightColorScheme = lightColorScheme(
     surfaceContainerHigh = Color(0xFFEAEFF7),
     surfaceContainerHighest = Color(0xFFE2E8F0),
     outline = Color(0xFF94A3B8),
-    outlineVariant = Color(0xFFCBD5E1)
+    outlineVariant = Color(0xFFCBD5E1),
+    inverseSurface = Color(0xFF1F2430),
+    inverseOnSurface = Color(0xFFF8FAFC),
+    inversePrimary = Color(0xFF93C5FD)
 )
 
 private val DarkColorScheme = darkColorScheme(
@@ -132,7 +150,10 @@ private val DarkColorScheme = darkColorScheme(
     surfaceContainerHigh = Color(0xFF1D2448),
     surfaceContainerHighest = Color(0xFF252E5A),
     outline = Color(0xFF64748B),
-    outlineVariant = Color(0xFF3B4578)
+    outlineVariant = Color(0xFF3B4578),
+    inverseSurface = Color(0xFFF1F5F9),
+    inverseOnSurface = Color(0xFF111827),
+    inversePrimary = Color(0xFF2563EB)
 )
 
 private val AmoledColorScheme = DarkColorScheme.copy(
@@ -150,7 +171,10 @@ private val AmoledColorScheme = DarkColorScheme.copy(
     surfaceContainerHigh = Color(0xFF121830),
     surfaceContainerHighest = Color(0xFF192140),
     outline = Color(0xFF64748B),
-    outlineVariant = Color(0xFF2D355E)
+    outlineVariant = Color(0xFF2D355E),
+    inverseSurface = Color(0xFFE5E7EB),
+    inverseOnSurface = Color(0xFF090D16),
+    inversePrimary = Color(0xFF1D4ED8)
 )
 
 val VanijyaShapes = Shapes(
@@ -164,8 +188,19 @@ val VanijyaShapes = Shapes(
 @Composable
 fun VanijyaTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
+    reduceGlassEffects: Boolean = false,
     content: @Composable () -> Unit
 ) {
+    val context = LocalContext.current
+    val autoReduceGlass = remember(context) {
+        val isLowRam = runCatching {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            am?.isLowRamDevice == true
+        }.getOrDefault(false)
+        isLowRam || Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+    }
+    val effectiveReduceGlass = reduceGlassEffects || autoReduceGlass
+
     val systemDark = isSystemInDarkTheme()
     val effectiveMode = when (themeMode) {
         ThemeMode.SYSTEM -> if (systemDark) ThemeMode.DARK else ThemeMode.LIGHT
@@ -186,14 +221,15 @@ fun VanijyaTheme(
             bgGradientStart = LightBackground,
             bgGradientMid = LightGradientMid,
             bgGradientEnd = LightGradientEnd,
-            glowPrimary = Color(0xFF93C5FD).copy(alpha = 0.44f),   // soft sky blue glow
-            glowSecondary = Color(0xFF6EE7B7).copy(alpha = 0.38f), // soft mint green glow
-            glowTertiary = Color(0xFFFDE68A).copy(alpha = 0.30f),  // warm cream/ivory glow
-            cardFill = GlassFillLight,
-            elevatedFill = GlassFillLightElevated,
+            glowPrimary = Color(0xFF93C5FD).copy(alpha = if (effectiveReduceGlass) 0.16f else 0.44f),
+            glowSecondary = Color(0xFF6EE7B7).copy(alpha = if (effectiveReduceGlass) 0.12f else 0.38f),
+            glowTertiary = Color(0xFFFDE68A).copy(alpha = if (effectiveReduceGlass) 0.10f else 0.30f),
+            cardFill = if (effectiveReduceGlass) ReducedGlassFillLight else GlassFillLight,
+            elevatedFill = if (effectiveReduceGlass) ReducedGlassFillLightElevated else GlassFillLightElevated,
             borderStart = GlassBorderLightStart,
             borderEnd = GlassBorderLightEnd,
-            subtleSurface = Color(0xB3FFFFFF)
+            subtleSurface = if (effectiveReduceGlass) LightSurfaceVariant else Color(0xB3FFFFFF),
+            reduceGlassEffects = effectiveReduceGlass
         )
         ThemeMode.AMOLED -> VanijyaGlassColors(
             isDark = true,
@@ -201,14 +237,15 @@ fun VanijyaTheme(
             bgGradientStart = AmoledBackground,
             bgGradientMid = AmoledBackground,
             bgGradientEnd = AmoledBackground,
-            glowPrimary = VioletPrimary.copy(alpha = 0.16f),
-            glowSecondary = EmeraldPrimary.copy(alpha = 0.12f),
-            glowTertiary = AmberSale.copy(alpha = 0.08f),
-            cardFill = GlassFillAmoled,
-            elevatedFill = Color(0x33141B38),
+            glowPrimary = VioletPrimary.copy(alpha = if (effectiveReduceGlass) 0.06f else 0.16f),
+            glowSecondary = EmeraldPrimary.copy(alpha = if (effectiveReduceGlass) 0.04f else 0.12f),
+            glowTertiary = AmberSale.copy(alpha = if (effectiveReduceGlass) 0.03f else 0.08f),
+            cardFill = if (effectiveReduceGlass) ReducedGlassFillAmoled else GlassFillAmoled,
+            elevatedFill = if (effectiveReduceGlass) ReducedGlassFillAmoledElevated else Color(0x33141B38),
             borderStart = GlassBorderAmoledStart,
             borderEnd = GlassBorderAmoledEnd,
-            subtleSurface = Color(0x26FFFFFF)
+            subtleSurface = if (effectiveReduceGlass) AmoledSurfaceVariant else Color(0x26FFFFFF),
+            reduceGlassEffects = effectiveReduceGlass
         )
         else -> VanijyaGlassColors(
             isDark = true,
@@ -216,14 +253,15 @@ fun VanijyaTheme(
             bgGradientStart = DarkBackground,
             bgGradientMid = DarkGradientMid,
             bgGradientEnd = DarkGradientEnd,
-            glowPrimary = Color(0xFF4F46E5).copy(alpha = 0.32f),
-            glowSecondary = EmeraldPrimary.copy(alpha = 0.22f),
-            glowTertiary = AmberSale.copy(alpha = 0.16f),
-            cardFill = GlassFillDark,
-            elevatedFill = GlassFillDarkElevated,
+            glowPrimary = Color(0xFF4F46E5).copy(alpha = if (effectiveReduceGlass) 0.12f else 0.32f),
+            glowSecondary = EmeraldPrimary.copy(alpha = if (effectiveReduceGlass) 0.08f else 0.22f),
+            glowTertiary = AmberSale.copy(alpha = if (effectiveReduceGlass) 0.06f else 0.16f),
+            cardFill = if (effectiveReduceGlass) ReducedGlassFillDark else GlassFillDark,
+            elevatedFill = if (effectiveReduceGlass) ReducedGlassFillDarkElevated else GlassFillDarkElevated,
             borderStart = GlassBorderDarkStart,
             borderEnd = GlassBorderDarkEnd,
-            subtleSurface = Color(0x29FFFFFF)
+            subtleSurface = if (effectiveReduceGlass) DarkSurfaceVariant else Color(0x29FFFFFF),
+            reduceGlassEffects = effectiveReduceGlass
         )
     }
 

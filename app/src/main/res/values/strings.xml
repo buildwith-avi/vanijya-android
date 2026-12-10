@@ -121,7 +121,7 @@
     <string name="unlock_biometric">Use Fingerprint / Biometric</string>
     <string name="pin_error_invalid">Incorrect 6-digit PIN. Please try again.</string>
 
-    <!-- Settings Screen Sections -->
+    <!-- Settings Screen Sections & Appearance / Language -->
     <string name="settings_title">Settings</string>
     <string name="settings_subtitle">Customize appearance, business profile, invoicing, security &amp; local users</string>
     <string name="settings_sec_appearance">1. Appearance</string>
@@ -129,9 +129,28 @@
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
     <string name="settings_theme_amoled">AMOLED</string>
+    <string name="settings_appearance_title">Appearance</string>
+    <string name="settings_theme_mode">Theme Mode</string>
+    <string name="settings_app_theme">App theme</string>
+    <string name="settings_app_theme_helper">Applies immediately across all screens and dialogs</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_amoled">AMOLED</string>
+    <string name="settings_visual_comfort">Performance &amp; Visual Comfort</string>
+    <string name="settings_reduce_glass_title">Reduce glass effects</string>
+    <string name="settings_reduce_glass_helper">Turns off heavy background blur and uses higher-contrast solid cards for smoother performance and battery savings</string>
     <string name="settings_sec_language">2. Language</string>
+    <string name="settings_language_title">Language</string>
+    <string name="settings_display_language">Display Language</string>
+    <string name="settings_interface_language">Interface language</string>
+    <string name="settings_language_helper">Full offline support for English, Hindi, and Bengali</string>
+    <string name="settings_regional_languages_title">More Indian Languages</string>
+    <string name="settings_more_indian_languages">Regional language packs</string>
+    <string name="settings_regional_languages_helper">Resource structure ready for Gujarati, Marathi, Tamil, Telugu, and Kannada (falls back cleanly to English where needed)</string>
     <string name="settings_lang_english">English</string>
     <string name="settings_lang_hindi">हिन्दी (Hindi)</string>
+    <string name="settings_lang_bengali">বাংলা (Bengali)</string>
     <string name="settings_sec_business_profile">3. Business Profile</string>
     <string name="settings_save_business">Save Business Profile</string>
     <string name="settings_sec_invoice">4. Invoice Settings</string>
@@ -152,4 +171,63 @@
     <string name="settings_sec_about">10. About</string>
     <string name="settings_works_offline">Works fully offline</string>
     <string name="settings_privacy_note">100% Local Privacy Guarantee: Vanijya has zero network permissions. All business ledgers, GST records, and payroll data stay encrypted on this device via SQLCipher 256-bit AES and Android Keystore.</string>
+
+    <!-- Common Actions, Dialogs, Statuses, PDF & Backup -->
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_edit">Edit</string>
+    <string name="action_share">Share</string>
+    <string name="action_print">Print</string>
+    <string name="action_download">Download</string>
+    <string name="action_search">Search</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_apply">Apply</string>
+    <string name="action_close">Close</string>
+    <string name="status_paid">Paid</string>
+    <string name="status_partial">Partial</string>
+    <string name="status_unpaid">Unpaid</string>
+    <string name="status_overdue">Overdue</string>
+    <string name="status_draft">Draft</string>
+    <string name="status_cancelled">Cancelled</string>
+    <string name="status_pending">Pending</string>
+    <string name="status_completed">Completed</string>
+    <string name="billing_title">Billing</string>
+    <string name="billing_new_sale">New Sale</string>
+    <string name="billing_new_purchase">New Purchase</string>
+    <string name="billing_new_quotation">New Quotation</string>
+    <string name="billing_new_payment">New Payment</string>
+    <string name="parties_title">Parties</string>
+    <string name="parties_add">Add Party</string>
+    <string name="stock_title">Stock &amp; Items</string>
+    <string name="stock_add_item">Add Item</string>
+    <string name="gst_hub_title">GST Hub</string>
+    <string name="tax_hub_title">Tax &amp; ITR Hub</string>
+    <string name="backup_now_action">Back up now</string>
+    <string name="backup_restore_action">Restore from backup</string>
+    <string name="backup_status_safe">Safe</string>
+    <string name="backup_status_due">Backup due</string>
+    <string name="backup_status_never">Never backed up</string>
+    <string name="snackbar_saved">Saved</string>
+    <string name="pdf_preview_title">PDF Preview</string>
+    <string name="pdf_share_as_image">Share Image</string>
+    <string name="pdf_thermal_print">Thermal Print</string>
+    <string name="validation_required_field">This field is required</string>
+    <string name="language_self_name">English</string>
+
+    <!-- App Shortcuts & Home-Screen Widgets -->
+    <string name="shortcut_new_sale_short">New Sale</string>
+    <string name="shortcut_new_sale_long">Create New Sale Invoice</string>
+    <string name="shortcut_add_expense_short">Add Expense</string>
+    <string name="shortcut_add_expense_long">Record Business Expense</string>
+    <string name="shortcut_scan_barcode_short">Scan Barcode</string>
+    <string name="shortcut_scan_barcode_long">Scan Item Barcode</string>
+    <string name="shortcut_mark_attendance_short">Attendance</string>
+    <string name="shortcut_mark_attendance_long">Mark Staff Attendance</string>
+    <string name="widget_summary_title">Vanijya Today Summary</string>
+    <string name="widget_summary_description">Today\'s Sales and Cash Balance (offline)</string>
+    <string name="widget_today_sales_label">Today\'s Sales</string>
+    <string name="widget_cash_balance_label">Cash Balance</string>
+    <string name="widget_quick_add_title">Vanijya Quick Add</string>
+    <string name="widget_quick_add_description">Quick shortcuts for Sale, Expense and Attendance</string>
 </resources>

@@ -56,11 +56,15 @@ import com.example.core.designsystem.GlassBackgroundBox
 import com.example.core.designsystem.GlassCard
 import com.example.core.designsystem.VanijyaButton
 import com.example.core.designsystem.VanijyaVectorLogoMark
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.HourglassTop
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.draw.alpha
 import com.example.core.security.BiometricAuthHelper
-import com.example.ui.theme.CoralError
-import com.example.ui.theme.EmeraldPrimary
-import com.example.ui.theme.GoldPrimary
+import com.example.core.security.PinRateLimitStatus
 import com.example.ui.theme.LocalVanijyaGlass
+import kotlinx.coroutines.delay
 
 @Composable
 fun LockScreen(
@@ -70,12 +74,47 @@ fun LockScreen(
     pinErrorMessage: String?,
     onPinSubmitted: (String) -> Unit,
     onBiometricUnlocked: () -> Unit,
-    onClearError: () -> Unit
+    onClearError: () -> Unit,
+    rateLimitStatus: PinRateLimitStatus? = null,
+    onCooldownExpired: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val view = LocalView.current
     var enteredPin by rememberSaveable { mutableStateOf("") }
     var biometricHint by remember { mutableStateOf<String?>(null) }
+
+    var liveRemainingMs by remember(rateLimitStatus?.lockedUntilMs, rateLimitStatus?.remainingCooldownMs) {
+        mutableLongStateOf(rateLimitStatus?.remainingCooldownMs ?: 0L)
+    }
+
+    LaunchedEffect(rateLimitStatus?.lockedUntilMs, rateLimitStatus?.remainingCooldownMs) {
+        val status = rateLimitStatus ?: run {
+            liveRemainingMs = 0L
+            return@LaunchedEffect
+        }
+        if (status.lockedUntilMs <= 0L) {
+            liveRemainingMs = status.remainingCooldownMs.coerceAtLeast(0L)
+            return@LaunchedEffect
+        }
+        while (true) {
+            val left = (status.lockedUntilMs - System.currentTimeMillis()).coerceAtLeast(0L)
+            liveRemainingMs = left
+            if (left <= 0L) {
+                onCooldownExpired()
+                break
+            }
+            delay(500L)
+        }
+    }
+
+    val isLockedOut = liveRemainingMs > 0L
+    val liveFormattedCooldown = remember(liveRemainingMs) {
+        PinRateLimitStatus(
+            failedAttempts = rateLimitStatus?.failedAttempts ?: 0,
+            lockedUntilMs = rateLimitStatus?.lockedUntilMs ?: 0L,
+            remainingCooldownMs = liveRemainingMs
+        ).formattedRemaining()
+    }
 
     // Automatically trigger BiometricPrompt on launch when enabled and running inside FragmentActivity
     LaunchedEffect(biometricEnabled) {
@@ -94,14 +133,16 @@ fun LockScreen(
     }
 
     val appendDigit: (String) -> Unit = { digit ->
-        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-        onClearError()
-        if (enteredPin.length < 6) {
-            val next = enteredPin + digit
-            enteredPin = next
-            if (next.length == 6) {
-                onPinSubmitted(next)
-                enteredPin = ""
+        if (!isLockedOut) {
+            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            onClearError()
+            if (enteredPin.length < 6) {
+                val next = enteredPin + digit
+                enteredPin = next
+                if (next.length == 6) {
+                    onPinSubmitted(next)
+                    enteredPin = ""
+                }
             }
         }
     }
@@ -119,6 +160,7 @@ fun LockScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 440.dp)
+                    .verticalScroll(rememberScrollState())
                     .padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -135,7 +177,7 @@ fun LockScreen(
                     Icon(
                         imageVector = Icons.Default.Lock,
                         contentDescription = "Locked",
-                        tint = GoldPrimary,
+                        tint = MaterialTheme.colorScheme.tertiary,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -147,7 +189,7 @@ fun LockScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(22.dp))
 
                 // 6-dot PIN Indicator
                 Row(
@@ -161,28 +203,62 @@ fun LockScreen(
                                 .size(18.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (filled) EmeraldPrimary
+                                    if (filled) MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.surfaceVariant
                                 )
                                 .border(
                                     width = 1.5.dp,
-                                    color = if (filled) EmeraldPrimary else MaterialTheme.colorScheme.outline,
+                                    color = if (filled) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outline,
                                     shape = CircleShape
                                 )
                         )
                     }
                 }
 
-                if (!pinErrorMessage.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
+
+                if (isLockedOut) {
+                    GlassCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("lock_rate_limit_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.HourglassTop,
+                                contentDescription = "PIN cooldown active",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Too many wrong PIN attempts (${rateLimitStatus?.failedAttempts ?: 0})",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                                Text(
+                                    text = "PIN keypad locked. Try again in $liveFormattedCooldown" +
+                                        if (biometricEnabled) " or unlock with biometric." else ".",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                } else if (!pinErrorMessage.isNullOrBlank()) {
                     Text(
                         text = pinErrorMessage,
                         style = MaterialTheme.typography.labelMedium,
-                        color = CoralError,
-                        textAlign = TextAlign.Center
+                        color = MaterialTheme.colorScheme.error,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.testTag("lock_pin_error_text")
                     )
                 } else if (!biometricHint.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(10.dp))
                     Text(
                         text = biometricHint!!,
                         style = MaterialTheme.typography.bodySmall,
@@ -190,16 +266,15 @@ fun LockScreen(
                         textAlign = TextAlign.Center
                     )
                 } else {
-                    Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "Tip: Enter your Owner PIN (default 123456) or role PIN (Manager 222222, Sales 333333, Accountant 444444, Viewer 555555)",
+                        text = "Enter your 6-digit Owner or Role PIN to unlock this encrypted vault.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
                 }
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(22.dp))
 
                 // Tactile 6-Digit Keypad
                 val rows = listOf(
@@ -216,6 +291,7 @@ fun LockScreen(
                             rowDigits.forEach { digit ->
                                 PinKeyButton(
                                     label = digit,
+                                    enabled = !isLockedOut,
                                     onClick = { appendDigit(digit) },
                                     testTag = "pin_key_$digit"
                                 )
@@ -250,13 +326,14 @@ fun LockScreen(
                             Icon(
                                 imageVector = Icons.Default.Fingerprint,
                                 contentDescription = stringResource(R.string.unlock_biometric),
-                                tint = EmeraldPrimary,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(30.dp)
                             )
                         }
 
                         PinKeyButton(
                             label = "0",
+                            enabled = !isLockedOut,
                             onClick = { appendDigit("0") },
                             testTag = "pin_key_0"
                         )
@@ -267,8 +344,9 @@ fun LockScreen(
                                 .size(72.dp)
                                 .minimumInteractiveComponentSize()
                                 .clip(CircleShape)
+                                .alpha(if (isLockedOut) 0.45f else 1f)
                                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-                                .clickable {
+                                .clickable(enabled = !isLockedOut) {
                                     view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                                     if (enteredPin.isNotEmpty()) {
                                         enteredPin = enteredPin.dropLast(1)
@@ -301,7 +379,7 @@ fun LockScreen(
                         Icon(
                             imageVector = Icons.Default.Shield,
                             contentDescription = "SQLCipher Encrypted",
-                            tint = EmeraldPrimary,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
@@ -320,6 +398,7 @@ fun LockScreen(
 @Composable
 private fun PinKeyButton(
     label: String,
+    enabled: Boolean,
     onClick: () -> Unit,
     testTag: String
 ) {
@@ -328,6 +407,7 @@ private fun PinKeyButton(
         modifier = Modifier
             .size(72.dp)
             .minimumInteractiveComponentSize()
+            .alpha(if (enabled) 1f else 0.42f)
             .clip(CircleShape)
             .background(glass.cardFillElevated)
             .border(
@@ -335,7 +415,7 @@ private fun PinKeyButton(
                 color = glass.borderGradientStart,
                 shape = CircleShape
             )
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .testTag(testTag),
         contentAlignment = Alignment.Center
     ) {

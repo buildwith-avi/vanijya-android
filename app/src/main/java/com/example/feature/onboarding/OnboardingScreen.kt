@@ -1,5 +1,7 @@
 package com.example.feature.onboarding
 
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -87,6 +89,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -99,12 +102,16 @@ import com.example.core.designsystem.VanijyaWordmark
 import com.example.core.designsystem.vanijyaFilterChipColors
 import com.example.core.designsystem.vanijyaSwitchColors
 import com.example.core.designsystem.vanijyaTextFieldColors
+import com.example.core.backup.VbkRestoreMode
 import com.example.core.model.Validators
+import com.example.feature.settings.SharedRestoreFlowModalHost
+import com.example.feature.settings.VbkRestoreUiState
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.GoldPrimary
 import com.example.ui.theme.LocalVanijyaGlass
 import com.example.ui.theme.PurchaseBlue
 import com.example.ui.theme.VanijyaTheme
+import com.example.ui.theme.BrandOnDarkSurface
 import com.example.ui.theme.VioletPrimary
 
 data class OnboardingFormData(
@@ -143,8 +150,16 @@ fun OnboardingScreen(
     onCompleteOnboarding: (OnboardingFormData) -> Unit,
     onLanguageSelected: (String) -> Unit,
     initialStage: OnboardingFlowStage = OnboardingFlowStage.WELCOME,
-    initialStep: Int = 0
+    initialStep: Int = 0,
+    restoreState: VbkRestoreUiState = VbkRestoreUiState(),
+    onPickRestoreUri: (Uri, String, Long) -> Unit = { _, _, _ -> },
+    onSubmitRestorePassword: (CharArray) -> Unit = {},
+    onExecuteRestore: (VbkRestoreMode) -> Unit = {},
+    onCompletePostRestorePinSetup: (pin: String?, enableBiometric: Boolean, deleteSafetySnapshot: Boolean) -> Unit = { _, _, _ -> },
+    onDismissRestoreFlow: () -> Unit = {},
+    onOpenDashboardAfterRestore: () -> Unit = {}
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     // Always open in Light Glassmorphism theme on first run regardless of the phone's system theme.
     // The user can optionally toggle Light/Dark via the top-corner button on the welcome screen.
     var isDarkOverride by rememberSaveable { mutableStateOf(false) }
@@ -178,9 +193,6 @@ fun OnboardingScreen(
 
     // Restore from backup state
     var selectedBackupUri by rememberSaveable { mutableStateOf("") }
-    var restoreFirmName by rememberSaveable { mutableStateOf("Restored Business Vault") }
-    var restorePin by rememberSaveable { mutableStateOf("123456") }
-    var restoreError by rememberSaveable { mutableStateOf<String?>(null) }
 
     // Zero-permission Android Photo Pickers & Document Picker
     val logoPicker = rememberLauncherForActivityResult(
@@ -198,7 +210,19 @@ fun OnboardingScreen(
     ) { uri ->
         if (uri != null) {
             selectedBackupUri = uri.toString()
-            restoreError = null
+            var displayName = "backup.vbk"
+            var fileSize = 0L
+            runCatching {
+                context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        val nIdx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        val sIdx = c.getColumnIndex(OpenableColumns.SIZE)
+                        if (nIdx >= 0) displayName = c.getString(nIdx).orEmpty().ifBlank { "backup.vbk" }
+                        if (sIdx >= 0) fileSize = c.getLong(sIdx)
+                    }
+                }
+            }
+            onPickRestoreUri(uri, displayName, fileSize)
         }
     }
 
@@ -267,50 +291,15 @@ fun OnboardingScreen(
 
                         OnboardingFlowStage.RESTORE_BACKUP -> {
                             RestoreFromBackupGlassScreen(
-                                selectedBackupUri = selectedBackupUri,
-                                restoreFirmName = restoreFirmName,
-                                onRestoreFirmNameChange = {
-                                    restoreFirmName = it
-                                    restoreError = null
-                                },
-                                restorePin = restorePin,
-                                onRestorePinChange = {
-                                    restorePin = it.filter(Char::isDigit).take(6)
-                                    restoreError = null
-                                },
-                                restoreError = restoreError,
+                                selectedFileName = restoreState.selectedFileName.ifBlank { selectedBackupUri },
                                 isDarkOverride = isDarkOverride,
                                 onToggleTheme = { isDarkOverride = !isDarkOverride },
                                 onPickBackupFile = {
                                     backupFilePicker.launch(arrayOf("*/*"))
                                 },
                                 onBackToWelcome = {
+                                    onDismissRestoreFlow()
                                     stage = OnboardingFlowStage.WELCOME
-                                },
-                                onConfirmRestore = {
-                                    if (restoreFirmName.isBlank()) {
-                                        restoreError = "Please enter a business name for the restored vault"
-                                    } else if (restorePin.length != 6) {
-                                        restoreError = "Please enter the 6-digit backup PIN"
-                                    } else {
-                                        onCompleteOnboarding(
-                                            OnboardingFormData(
-                                                languageCode = languageCode,
-                                                businessName = restoreFirmName.trim(),
-                                                legalName = restoreFirmName.trim(),
-                                                address = "Restored from ${selectedBackupUri.ifBlank { "local .vbk archive" }}",
-                                                phone = phone,
-                                                email = email,
-                                                stateCode = stateCode,
-                                                stateName = stateName,
-                                                businessType = businessType,
-                                                fyStartMonth = fyStartMonth,
-                                                gstMode = gstMode,
-                                                ownerPin = restorePin,
-                                                biometricEnabled = biometricEnabled
-                                            )
-                                        )
-                                    }
                                 }
                             )
                         }
@@ -429,7 +418,7 @@ fun OnboardingScreen(
                                                             )
                                                             Spacer(modifier = Modifier.width(10.dp))
                                                             Text(
-                                                                text = "Select App Language / भाषा चुनें",
+                                                                text = "Select Language / भाषा चुनें / ভাষা নির্বাচন করুন",
                                                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                                                 color = MaterialTheme.colorScheme.onSurface
                                                             )
@@ -443,7 +432,8 @@ fun OnboardingScreen(
                                                         Spacer(modifier = Modifier.height(12.dp))
                                                         val langs = listOf(
                                                             Triple("en", "English (India)", "Indian Lakh/Crore grouping (₹3,53,000.00)"),
-                                                            Triple("hi", "हिन्दी (भारत)", "भारतीय अंक प्रणाली और हिंदी लेबल")
+                                                            Triple("hi", "हिन्दी (भारत)", "भारतीय अंक प्रणाली और हिंदी लेबल"),
+                                                            Triple("bn", "বাংলা (ভারত)", "বাংলা লেবেল ও ভারতীয় সংখ্যা পদ্ধতি (₹3,53,000.00)")
                                                         )
                                                         langs.forEach { (code, title, subtitle) ->
                                                             val selected = languageCode == code
@@ -1046,7 +1036,7 @@ fun OnboardingScreen(
                                             Icons.Default.AccountBalance
                                         },
                                         containerColor = VioletPrimary,
-                                        contentColor = Color.White,
+                                        contentColor = BrandOnDarkSurface,
                                         onClick = {
                                             when (currentStep) {
                                                 1 -> {
@@ -1101,6 +1091,18 @@ fun OnboardingScreen(
                     }
                 }
             }
+
+            SharedRestoreFlowModalHost(
+                restoreState = restoreState,
+                isFreshInstall = true,
+                hasAppLockConfigured = false,
+                biometricEnabled = false,
+                onSubmitPassword = onSubmitRestorePassword,
+                onExecuteRestore = onExecuteRestore,
+                onCompletePostRestorePinSetup = onCompletePostRestorePinSetup,
+                onDismiss = onDismissRestoreFlow,
+                onOpenDashboardAfterRestore = onOpenDashboardAfterRestore
+            )
         }
     }
 }
@@ -1293,7 +1295,7 @@ private fun WelcomeLightGlassScreen(
                 text = stringResource(R.string.welcome_setup_new_business),
                 icon = Icons.AutoMirrored.Filled.ArrowForward,
                 containerColor = VioletPrimary,
-                contentColor = Color.White,
+                contentColor = BrandOnDarkSurface,
                 onClick = onSetupNewBusiness,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1339,26 +1341,23 @@ private fun WelcomeLightGlassScreen(
 }
 
 /**
- * Restore-from-backup flow screen in Light Glassmorphism.
+ * First-run Restore-from-backup flow screen in Light Glassmorphism.
+ * Fresh install: does NOT ask for any existing PIN — opens SAF file picker -> real restore
+ * engine (password -> verified summary -> progress -> create new PIN & biometric -> Dashboard).
  */
 @Composable
 private fun RestoreFromBackupGlassScreen(
-    selectedBackupUri: String,
-    restoreFirmName: String,
-    onRestoreFirmNameChange: (String) -> Unit,
-    restorePin: String,
-    onRestorePinChange: (String) -> Unit,
-    restoreError: String?,
+    selectedFileName: String,
     isDarkOverride: Boolean,
     onToggleTheme: () -> Unit,
     onPickBackupFile: () -> Unit,
-    onBackToWelcome: () -> Unit,
-    onConfirmRestore: () -> Unit
+    onBackToWelcome: () -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .widthIn(max = 600.dp)
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 14.dp)
             .testTag("onboarding_restore_screen"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1366,7 +1365,7 @@ private fun RestoreFromBackupGlassScreen(
         // Top Header with Back button + Light/Dark toggle
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             GlassPillChip(
@@ -1377,19 +1376,26 @@ private fun RestoreFromBackupGlassScreen(
             )
 
             Surface(
-                color = EmeraldPrimary.copy(alpha = 0.14f),
+                color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f),
                 shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.border(
-                    width = 1.dp,
-                    color = EmeraldPrimary.copy(alpha = 0.35f),
-                    shape = RoundedCornerShape(16.dp)
-                )
+                modifier = Modifier
+                    .weight(1f)
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f),
+                        shape = RoundedCornerShape(16.dp)
+                    )
             ) {
                 Text(
-                    text = "Offline .vbk Restore",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = EmeraldPrimary,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    text = "Offline Restore",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.secondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
                 )
             }
 
@@ -1418,7 +1424,7 @@ private fun RestoreFromBackupGlassScreen(
                     Icon(
                         imageVector = Icons.Default.Backup,
                         contentDescription = "Restore from backup",
-                        tint = VioletPrimary
+                        tint = MaterialTheme.colorScheme.primary
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
@@ -1431,97 +1437,65 @@ private fun RestoreFromBackupGlassScreen(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
-                    text = stringResource(R.string.restore_screen_subtitle),
+                    text = "Restore your full business vault directly on this device without repeating setup. No existing PIN is required on a fresh install.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                GlassSecondaryActionButton(
-                    text = if (selectedBackupUri.isBlank()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "1. Pick your saved .vbk backup file",
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "2. Enter the backup password (if encrypted) & verify record counts",
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "3. Create a fresh 6-digit PIN & fingerprint lock, then open Dashboard",
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                VanijyaButton(
+                    text = if (selectedFileName.isBlank()) {
                         stringResource(R.string.restore_pick_file)
                     } else {
-                        "Backup File Selected ✓"
+                        "Choose Another .vbk File"
                     },
                     icon = Icons.Default.FolderOpen,
+                    containerColor = MaterialTheme.colorScheme.primary,
                     onClick = onPickBackupFile,
                     modifier = Modifier.fillMaxWidth(),
                     testTag = "restore_pick_file_button"
                 )
 
-                if (selectedBackupUri.isNotBlank()) {
+                if (selectedFileName.isNotBlank()) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "✓ Archive ready: $selectedBackupUri",
+                        text = "Selected: $selectedFileName",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = EmeraldPrimary
+                        color = MaterialTheme.colorScheme.secondary
                     )
                 }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                OutlinedTextField(
-                    value = restoreFirmName,
-                    onValueChange = onRestoreFirmNameChange,
-                    label = { Text("Business / Firm Name *") },
-                    singleLine = true,
-                    colors = vanijyaTextFieldColors(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("restore_firm_name_input")
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                OutlinedTextField(
-                    value = restorePin,
-                    onValueChange = onRestorePinChange,
-                    label = { Text("6-Digit Backup / Owner PIN *") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                    isError = restoreError != null,
-                    supportingText = {
-                        if (restoreError != null) {
-                            Text(restoreError)
-                        } else {
-                            Text(
-                                text = "Used to decrypt the .vbk archive and unlock your restored vault",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    },
-                    colors = vanijyaTextFieldColors(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("restore_pin_input")
-                )
             }
         }
 
-        Row(
+        VanijyaButton(
+            text = stringResource(R.string.onboarding_back),
+            icon = Icons.AutoMirrored.Filled.ArrowBack,
+            isOutlined = true,
+            onClick = onBackToWelcome,
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            VanijyaButton(
-                text = stringResource(R.string.onboarding_back),
-                icon = Icons.AutoMirrored.Filled.ArrowBack,
-                isOutlined = true,
-                onClick = onBackToWelcome,
-                modifier = Modifier.weight(1f),
-                testTag = "restore_bottom_back_button"
-            )
-            VanijyaButton(
-                text = stringResource(R.string.restore_confirm_action),
-                icon = Icons.Default.CheckCircle,
-                containerColor = VioletPrimary,
-                contentColor = Color.White,
-                onClick = onConfirmRestore,
-                modifier = Modifier.weight(1.5f),
-                testTag = "restore_confirm_button"
-            )
-        }
+            testTag = "restore_bottom_back_button"
+        )
     }
 }
 
@@ -1619,7 +1593,9 @@ private fun GlassPillChip(
         Text(
             text = text,
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onSurface
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
@@ -1646,7 +1622,7 @@ private fun ThemeToggleChip(
                 shape = shape
             )
             .clickable(onClick = onToggle)
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1660,7 +1636,9 @@ private fun ThemeToggleChip(
         Text(
             text = if (isDark) "Dark" else "Light",
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onSurface
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }

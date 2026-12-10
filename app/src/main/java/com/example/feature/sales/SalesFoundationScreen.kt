@@ -1,6 +1,9 @@
 package com.example.feature.sales
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -16,12 +19,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -103,7 +107,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.example.core.database.ChequeEntity
 import com.example.core.database.CompanyEntity
 import com.example.core.database.ItemBatchEntity
@@ -131,11 +137,16 @@ import com.example.core.designsystem.GlassSubScreen
 import com.example.core.designsystem.InvoiceRow
 import com.example.core.designsystem.SectionHeader
 import com.example.core.designsystem.SegmentedTabs
+import com.example.core.designsystem.LocalVanijyaSnackbar
 import com.example.core.designsystem.StatusChip
 import com.example.core.designsystem.VanijyaAddButton
 import com.example.core.designsystem.VanijyaButton
 import com.example.core.designsystem.VanijyaEmptyState
 import com.example.core.designsystem.VanijyaExtendedFab
+import com.example.core.designsystem.VanijyaSnackbarHost
+import com.example.core.designsystem.VanijyaSnackbarType
+import com.example.core.designsystem.rememberVanijyaSnackbarController
+import com.example.core.designsystem.vanijyaFabInsets
 import com.example.core.designsystem.vanijyaFilterChipColors
 import com.example.core.designsystem.vanijyaTextFieldColors
 import com.example.core.model.CreditLimitCheckResult
@@ -146,12 +157,33 @@ import com.example.core.model.GstLineInput
 import com.example.core.model.GstSupplyType
 import com.example.core.model.GstTaxCategory
 import com.example.core.model.IndianNumberToWords
+import com.example.core.model.LandedCostAllocationMode
 import com.example.core.model.Money
+import com.example.core.model.NegativeStockWarning
 import com.example.core.model.PartyLedgerCalculator
 import com.example.core.model.SalesDocTypes
 import com.example.core.model.Step3APdfAndCsvExporter
+import com.example.core.database.EinvoiceInfoEntity
+import com.example.core.database.EwayInfoEntity
+import com.example.core.database.GstSettingEntity
+import com.example.core.database.TdsEntryEntity
+import com.example.core.database.TdsSectionEntity
+import com.example.core.model.GstConstants
+import com.example.core.model.Step7B2Constants
+import com.example.core.model.StockValuationEngine
+import com.example.core.model.SupplierBillPhotoHelper
+import com.example.core.model.TaxLawVersionResolver
+import com.example.core.model.TdsTcsCalculator
 import com.example.core.model.Validators
+import com.example.core.pdf.InvoicePdfExtraDetails
+import com.example.core.pdf.PdfPrintSettings
+import com.example.core.pdf.PdfTemplate
+import com.example.core.pdf.VanijyaPdfPrintAndShareHelper
+import com.example.core.pdf.ZoomablePdfPreviewDialog
+import com.example.feature.gst.InvoiceComplianceHelperSection
+import com.example.feature.tax.TdsSuggestionBanner
 import com.example.ui.theme.AmberSale
+import com.example.ui.theme.BrandOnDarkSurface
 import com.example.ui.theme.CoralError
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.GoldPrimary
@@ -174,6 +206,7 @@ enum class BillingLaunchAction {
     NEW_CHALLAN,
     NEW_RETURN,
     NEW_PAYMENT_IN,
+    NEW_PAYMENT_OUT,
     OPEN_CHEQUES,
     OPEN_RECURRING
 }
@@ -210,8 +243,9 @@ internal fun resolveDocumentDisplayStatuses(
                 else -> listOf("Open")
             }
         }
-        SalesDocTypes.SALE_ORDER, SalesDocTypes.PURCHASE_ORDER -> {
+        SalesDocTypes.SALE_ORDER -> {
             when {
+                isCancelled -> listOf("Cancelled")
                 isDraft -> listOf("Draft")
                 outgoingLinks.isNotEmpty() ||
                     rawStatus.equals("Completed", ignoreCase = true) ||
@@ -220,6 +254,18 @@ internal fun resolveDocumentDisplayStatuses(
                 }
                 rawStatus.contains("Partial", ignoreCase = true) -> listOf("Partially fulfilled")
                 else -> listOf("Pending")
+            }
+        }
+        SalesDocTypes.PURCHASE_ORDER -> {
+            when {
+                isCancelled -> listOf("Cancelled")
+                isDraft -> listOf("Draft")
+                outgoingLinks.isNotEmpty() ||
+                    rawStatus.equals("Received", ignoreCase = true) ||
+                    rawStatus.equals("Completed", ignoreCase = true) ||
+                    rawStatus.equals("Converted", ignoreCase = true) -> listOf("Received")
+                rawStatus.contains("Partial", ignoreCase = true) -> listOf("Partially received")
+                else -> listOf("Open")
             }
         }
         SalesDocTypes.DELIVERY_CHALLAN -> {
@@ -339,7 +385,7 @@ internal fun resolveDocumentLinkBadge(
 internal fun statusFiltersForSegment(segmentName: String): List<String> = when (segmentName) {
     "Sales", "Purchases" -> listOf("Paid", "Partial", "Unpaid", "Overdue", "Cancelled", "Draft")
     "Quotations" -> listOf("Open", "Accepted", "Converted", "Expired", "Rejected")
-    "Orders" -> listOf("Pending", "Partially fulfilled", "Completed")
+    "Orders" -> listOf("Open", "Partially received", "Received", "Pending", "Partially fulfilled", "Completed", "Cancelled")
     "Challans" -> listOf("Pending", "Invoiced")
     "Returns", "Payments" -> listOf("Adjusted", "Refunded", "Pending")
     else -> listOf("Paid", "Partial", "Unpaid", "Overdue", "Cancelled")
@@ -356,33 +402,47 @@ internal fun dateBucketLabel(timestampMs: Long, nowMs: Long): String {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
-@Composable
-fun SalesFoundationScreen(
-    invoicePrefix: String,
-    hideAmounts: Boolean = false,
-    decimals: Int = 2,
-    initialSegmentIndex: Int = 0,
-    launchAction: BillingLaunchAction = BillingLaunchAction.NONE,
-    activeCompany: CompanyEntity? = null,
-    roundingMode: RoundingModeOption = RoundingModeOption.NEAREST,
-    taxRates: List<TaxRateEntity> = emptyList(),
-    numberSeries: List<NumberSeriesEntity> = emptyList(),
-    parties: List<PartyEntity> = emptyList(),
-    items: List<ItemEntity> = emptyList(),
-    itemBatches: List<ItemBatchEntity> = emptyList(),
-    itemSerials: List<ItemSerialEntity> = emptyList(),
-    transactions: List<TxnEntity> = emptyList(),
-    txnLines: List<TxnLineEntity> = emptyList(),
-    txnCharges: List<TxnChargeEntity> = emptyList(),
-    txnTaxLines: List<TxnTaxLineEntity> = emptyList(),
-    txnLinks: List<TxnLinkEntity> = emptyList(),
-    payments: List<PaymentEntity> = emptyList(),
-    paymentAllocations: List<PaymentAllocationEntity> = emptyList(),
-    cheques: List<ChequeEntity> = emptyList(),
-    recurringTemplates: List<RecurringTemplateEntity> = emptyList(),
-    onBuilderOpenChange: (Boolean) -> Unit = {},
-    onSaveOrUpdateDocument: (
+data class SalesScreenConfig(
+    val invoicePrefix: String,
+    val hideAmounts: Boolean = false,
+    val decimals: Int = 2,
+    val showVanijyaPdfFooter: Boolean = true,
+    val pdfPrintSettings: PdfPrintSettings = PdfPrintSettings(),
+    val initialSegmentIndex: Int = 0,
+    val launchAction: BillingLaunchAction = BillingLaunchAction.NONE,
+    val roundingMode: RoundingModeOption = RoundingModeOption.NEAREST,
+    val reselectTrigger: Int = 0
+)
+
+data class SalesScreenData(
+    val activeCompany: CompanyEntity? = null,
+    val taxRates: List<TaxRateEntity> = emptyList(),
+    val numberSeries: List<NumberSeriesEntity> = emptyList(),
+    val parties: List<PartyEntity> = emptyList(),
+    val items: List<ItemEntity> = emptyList(),
+    val itemBatches: List<ItemBatchEntity> = emptyList(),
+    val itemSerials: List<ItemSerialEntity> = emptyList(),
+    val transactions: List<TxnEntity> = emptyList(),
+    val txnLines: List<TxnLineEntity> = emptyList(),
+    val txnCharges: List<TxnChargeEntity> = emptyList(),
+    val txnTaxLines: List<TxnTaxLineEntity> = emptyList(),
+    val txnLinks: List<TxnLinkEntity> = emptyList(),
+    val payments: List<PaymentEntity> = emptyList(),
+    val paymentAllocations: List<PaymentAllocationEntity> = emptyList(),
+    val cheques: List<ChequeEntity> = emptyList(),
+    val recurringTemplates: List<RecurringTemplateEntity> = emptyList(),
+    val bankAccounts: List<com.example.core.database.BankAccountEntity> = emptyList(),
+    val gstSettings: List<GstSettingEntity> = emptyList(),
+    val einvoiceInfos: List<EinvoiceInfoEntity> = emptyList(),
+    val ewayInfos: List<EwayInfoEntity> = emptyList(),
+    val tdsSections: List<TdsSectionEntity> = emptyList(),
+    val tdsEntries: List<TdsEntryEntity> = emptyList()
+)
+
+data class SalesScreenCallbacks(
+    val onUpdatePdfPrintSettings: ((PdfPrintSettings) -> PdfPrintSettings) -> Unit = {},
+    val onBuilderOpenChange: (Boolean) -> Unit = {},
+    val onSaveOrUpdateDocument: (
         header: TxnEntity,
         lines: List<TxnLineEntity>,
         charges: List<TxnChargeEntity>,
@@ -392,16 +452,82 @@ fun SalesFoundationScreen(
         immediatePaymentReceivedPaise: Long,
         immediatePaymentModesJson: String
     ) -> Unit = { _, _, _, _, _, _, _, _ -> },
-    onCancelDocument: (txnId: String, reason: String) -> Unit = { _, _ -> },
-    onConvertDocument: (sourceTxnId: String, targetDocType: String) -> Unit = { _, _ -> },
-    onRecordPayment: (PaymentEntity, List<PaymentAllocationEntity>, ChequeEntity?) -> Unit = { _, _, _ -> },
-    onUpdateChequeStatus: (chequeId: String, newStatus: String, bounceChargesPaise: Long, bounceReason: String) -> Unit = { _, _, _, _ -> },
-    onSaveRecurringTemplate: (RecurringTemplateEntity) -> Unit = {},
-    onRunRecurringNow: (templateId: String) -> Unit = {},
-    onQuickAddParty: (PartyEntity, List<PartyAddressEntity>, List<PartyCustomFieldEntity>) -> Unit = { _, _, _ -> },
-    onConsumeLaunchAction: () -> Unit = {},
-    reselectTrigger: Int = 0
+    val onSaveOrUpdateDocumentWithBank: ((
+        header: TxnEntity,
+        lines: List<TxnLineEntity>,
+        charges: List<TxnChargeEntity>,
+        taxLines: List<TxnTaxLineEntity>,
+        sourceTxnIdForConversion: String?,
+        conversionRelationship: String?,
+        immediatePaymentReceivedPaise: Long,
+        immediatePaymentModesJson: String,
+        immediateBankAccountId: String
+    ) -> Unit)? = null,
+    val onCancelDocument: (txnId: String, reason: String) -> Unit = { _, _ -> },
+    val onConvertDocument: (sourceTxnId: String, targetDocType: String) -> Unit = { _, _ -> },
+    val onRecordPayment: (PaymentEntity, List<PaymentAllocationEntity>, ChequeEntity?) -> Unit = { _, _, _ -> },
+    val onDeletePayment: (paymentId: String, reason: String) -> Unit = { _, _ -> },
+    val onUpdateChequeStatus: (chequeId: String, newStatus: String, bounceChargesPaise: Long, bounceReason: String) -> Unit = { _, _, _, _ -> },
+    val onSaveRecurringTemplate: (RecurringTemplateEntity) -> Unit = {},
+    val onRunRecurringNow: (templateId: String) -> Unit = {},
+    val onQuickAddParty: (PartyEntity, List<PartyAddressEntity>, List<PartyCustomFieldEntity>) -> Unit = { _, _, _ -> },
+    val onConsumeLaunchAction: () -> Unit = {},
+    val onNavigateToStock: () -> Unit = {},
+    val onSaveEinvoiceInfo: (EinvoiceInfoEntity, (EinvoiceInfoEntity) -> Unit) -> Unit = { e, cb -> cb(e) },
+    val onSaveEwayInfo: (EwayInfoEntity, (EwayInfoEntity) -> Unit) -> Unit = { e, cb -> cb(e) },
+    val onSaveTdsEntry: (TdsEntryEntity) -> Unit = {}
+)
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@Composable
+fun SalesFoundationScreen(
+    config: SalesScreenConfig,
+    data: SalesScreenData = SalesScreenData(),
+    callbacks: SalesScreenCallbacks = SalesScreenCallbacks()
 ) {
+    val invoicePrefix = config.invoicePrefix
+    val hideAmounts = config.hideAmounts
+    val decimals = config.decimals
+    val showVanijyaPdfFooter = config.showVanijyaPdfFooter
+    val pdfPrintSettings = config.pdfPrintSettings
+    val initialSegmentIndex = config.initialSegmentIndex
+    val launchAction = config.launchAction
+    val roundingMode = config.roundingMode
+    val reselectTrigger = config.reselectTrigger
+
+    val activeCompany = data.activeCompany
+    val taxRates = data.taxRates
+    val numberSeries = data.numberSeries
+    val parties = data.parties
+    val items = data.items
+    val itemBatches = data.itemBatches
+    val itemSerials = data.itemSerials
+    val transactions = data.transactions
+    val txnLines = data.txnLines
+    val txnCharges = data.txnCharges
+    val txnTaxLines = data.txnTaxLines
+    val txnLinks = data.txnLinks
+    val payments = data.payments
+    val paymentAllocations = data.paymentAllocations
+    val cheques = data.cheques
+    val recurringTemplates = data.recurringTemplates
+    val bankAccounts = data.bankAccounts
+
+    val onUpdatePdfPrintSettings = callbacks.onUpdatePdfPrintSettings
+    val onBuilderOpenChange = callbacks.onBuilderOpenChange
+    val onSaveOrUpdateDocument = callbacks.onSaveOrUpdateDocument
+    val onSaveOrUpdateDocumentWithBank = callbacks.onSaveOrUpdateDocumentWithBank
+    val onCancelDocument = callbacks.onCancelDocument
+    val onConvertDocument = callbacks.onConvertDocument
+    val onRecordPayment = callbacks.onRecordPayment
+    val onDeletePayment = callbacks.onDeletePayment
+    val onUpdateChequeStatus = callbacks.onUpdateChequeStatus
+    val onSaveRecurringTemplate = callbacks.onSaveRecurringTemplate
+    val onRunRecurringNow = callbacks.onRunRecurringNow
+    val onQuickAddParty = callbacks.onQuickAddParty
+    val onConsumeLaunchAction = callbacks.onConsumeLaunchAction
+    val onNavigateToStock = callbacks.onNavigateToStock
+
     val context = LocalContext.current
     val glass = LocalVanijyaGlass.current
     val listState = rememberLazyListState()
@@ -419,18 +545,219 @@ fun SalesFoundationScreen(
     var selectedPartyFilterId by rememberSaveable { mutableStateOf("ALL") }
     var selectedDateFilter by rememberSaveable { mutableStateOf("All") }
     var activeBanner by rememberSaveable { mutableStateOf<String?>(null) }
+    val rolePerms = com.example.core.model.LocalRolePermissions.current
+    val sharedSnackbar = LocalVanijyaSnackbar.current
+    val localSnackbar = rememberVanijyaSnackbarController()
+    val effectiveSnackbar = sharedSnackbar ?: localSnackbar
+    LaunchedEffect(activeBanner) {
+        val msg = activeBanner
+        if (!msg.isNullOrBlank()) {
+            val type = when {
+                msg.contains("error", ignoreCase = true) ||
+                    msg.contains("failed", ignoreCase = true) ||
+                    msg.contains("cannot", ignoreCase = true) -> VanijyaSnackbarType.ERROR
+                msg.contains("warning", ignoreCase = true) ||
+                    msg.contains("cancel", ignoreCase = true) ||
+                    msg.contains("deleted", ignoreCase = true) -> VanijyaSnackbarType.INFO
+                else -> VanijyaSnackbarType.SUCCESS
+            }
+            effectiveSnackbar.show(message = msg, type = type)
+            activeBanner = null
+        }
+    }
 
     // Builder & Sub-Screen States
     var showDocBuilderSheet by rememberSaveable { mutableStateOf(false) }
     var editingTxnId by rememberSaveable { mutableStateOf<String?>(null) }
     var builderInitialDocType by rememberSaveable { mutableStateOf(SalesDocTypes.TAX_INVOICE) }
     var showPaymentBuilderSheet by rememberSaveable { mutableStateOf(false) }
+    var editingPaymentId by rememberSaveable { mutableStateOf<String?>(null) }
+    var paymentSheetDirection by rememberSaveable { mutableStateOf("PAYMENT_IN") }
+    var paymentSheetPreselectedPartyId by rememberSaveable { mutableStateOf<String?>(null) }
     var showChequeRegisterSheet by rememberSaveable { mutableStateOf(false) }
     var showRecurringSheet by rememberSaveable { mutableStateOf(false) }
     var selectedDetailTxnId by rememberSaveable { mutableStateOf<String?>(null) }
     var showInvoiceAuditSubScreen by rememberSaveable { mutableStateOf(false) }
     var cancellingTxnId by rememberSaveable { mutableStateOf<String?>(null) }
     var deletingTxnId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showBulkZipDialog by remember { mutableStateOf(false) }
+
+    val effectivePrintSettings = remember(pdfPrintSettings, showVanijyaPdfFooter) {
+        pdfPrintSettings.copy(showVanijyaFooter = showVanijyaPdfFooter)
+    }
+
+    var previewDocTuple by remember {
+        mutableStateOf<Triple<TxnEntity, Triple<List<TxnLineEntity>, List<TxnChargeEntity>, List<TxnTaxLineEntity>>, PartyEntity?>?>(null)
+    }
+    var previewPaymentPair by remember {
+        mutableStateOf<Triple<PaymentEntity, List<PaymentAllocationEntity>, PartyEntity?>?>(null)
+    }
+    var previewPdfFile by remember { mutableStateOf<java.io.File?>(null) }
+    var previewPdfTitle by remember { mutableStateOf("") }
+    var previewPdfSubtitle by remember { mutableStateOf("") }
+    var previewActiveTemplate by remember { mutableStateOf(PdfTemplate.CLASSIC_GST) }
+    var previewActiveBw by remember { mutableStateOf(effectivePrintSettings.blackAndWhitePrint) }
+    var previewRenderVersion by remember { mutableIntStateOf(0) }
+
+    val effectiveGstSetting = remember(data.gstSettings, activeCompany) {
+        GstConstants.effectiveSetting(
+            settings = data.gstSettings,
+            asOfMs = System.currentTimeMillis(),
+            companyId = activeCompany?.id.orEmpty(),
+            company = activeCompany
+        )
+    }
+    val einvoiceByTxnId = remember(data.einvoiceInfos) { data.einvoiceInfos.associateBy { it.txnId } }
+    val ewayByTxnId = remember(data.ewayInfos) { data.ewayInfos.associateBy { it.txnId } }
+    val buildComplianceExtraDetails: (TxnEntity) -> InvoicePdfExtraDetails = { doc ->
+        val ei = einvoiceByTxnId[doc.id]
+        val ew = ewayByTxnId[doc.id]
+        InvoicePdfExtraDetails(
+            transport = ew?.transporterName.orEmpty(),
+            vehicleNo = ew?.vehicleNo.orEmpty(),
+            einvoiceIrn = ei?.irn.orEmpty(),
+            einvoiceAckNo = ei?.ackNo.orEmpty(),
+            einvoiceAckDateMs = ei?.ackDateMs ?: 0L,
+            einvoiceSignedQr = ei?.signedQrText.orEmpty(),
+            ewayBillNo = ew?.ewayBillNo.orEmpty(),
+            ewayValidUntilMs = ew?.validUntilMs ?: 0L
+        )
+    }
+
+    val previewPrintScope = rememberCoroutineScope()
+
+    fun renderDocPreview(
+        doc: TxnEntity,
+        linesForDoc: List<TxnLineEntity>,
+        chargesForDoc: List<TxnChargeEntity>,
+        taxesForDoc: List<TxnTaxLineEntity>,
+        matchedParty: PartyEntity?,
+        template: PdfTemplate,
+        bw: Boolean,
+        settingsOverride: PdfPrintSettings? = null
+    ) {
+        val baseSettings = settingsOverride ?: effectivePrintSettings
+        val linksForDoc = txnLinks.filter { it.sourceTxnId == doc.id || it.targetTxnId == doc.id }
+        val result = Step3APdfAndCsvExporter.generateSalesVoucherPdf(
+            context = context,
+            company = activeCompany,
+            txn = doc,
+            lines = linesForDoc,
+            charges = chargesForDoc,
+            taxLines = taxesForDoc,
+            party = matchedParty,
+            extraDetails = buildComplianceExtraDetails(doc),
+            printSettings = baseSettings.copy(blackAndWhitePrint = bw),
+            templateOverride = template,
+            linkedDocs = linksForDoc
+        )
+        previewPaymentPair = null
+        previewDocTuple = Triple(doc, Triple(linesForDoc, chargesForDoc, taxesForDoc), matchedParty)
+        previewPdfFile = result.file
+        previewPdfTitle = doc.docNumber
+        previewPdfSubtitle = "${doc.partyName.ifBlank { "Cash Customer" }} • ${SalesDocTypes.displayLabel(doc.docType)}"
+        previewActiveTemplate = template
+        previewActiveBw = bw
+        previewRenderVersion++
+    }
+
+    fun renderPaymentPreview(
+        pay: PaymentEntity,
+        allocs: List<PaymentAllocationEntity>,
+        matchedParty: PartyEntity?,
+        template: PdfTemplate,
+        bw: Boolean,
+        settingsOverride: PdfPrintSettings? = null
+    ) {
+        val baseSettings = settingsOverride ?: effectivePrintSettings
+        val result = Step3APdfAndCsvExporter.generatePaymentReceiptPdf(
+            context = context,
+            company = activeCompany,
+            payment = pay,
+            allocations = allocs,
+            party = matchedParty,
+            printSettings = baseSettings.copy(blackAndWhitePrint = bw),
+            templateOverride = template
+        )
+        previewDocTuple = null
+        previewPaymentPair = Triple(pay, allocs, matchedParty)
+        previewPdfFile = result.file
+        previewPdfTitle = pay.paymentNumber.ifBlank { "Payment Receipt" }
+        previewPdfSubtitle = "${pay.partyName} • Payment Receipt"
+        previewActiveTemplate = template
+        previewActiveBw = bw
+        previewRenderVersion++
+    }
+
+    val openPdfPreviewForDoc: (TxnEntity, List<TxnLineEntity>, List<TxnChargeEntity>, List<TxnTaxLineEntity>) -> Unit =
+        { doc, linesForDoc, chargesForDoc, taxesForDoc ->
+            val matchedParty = parties.firstOrNull {
+                (doc.partyId.isNotBlank() && it.id == doc.partyId) ||
+                    it.name.equals(doc.partyName, ignoreCase = true)
+            }
+            val defaultTpl = effectivePrintSettings.templateFor(doc.docType)
+            renderDocPreview(
+                doc, linesForDoc, chargesForDoc, taxesForDoc, matchedParty,
+                defaultTpl, effectivePrintSettings.blackAndWhitePrint
+            )
+        }
+
+    val printPdfForDoc: (TxnEntity, List<TxnLineEntity>, List<TxnChargeEntity>, List<TxnTaxLineEntity>) -> Unit =
+        { doc, linesForDoc, chargesForDoc, taxesForDoc ->
+            val matchedParty = parties.firstOrNull {
+                (doc.partyId.isNotBlank() && it.id == doc.partyId) ||
+                    it.name.equals(doc.partyName, ignoreCase = true)
+            }
+            val linksForDoc = txnLinks.filter { it.sourceTxnId == doc.id || it.targetTxnId == doc.id }
+            val result = Step3APdfAndCsvExporter.generateSalesVoucherPdf(
+                context = context,
+                company = activeCompany,
+                txn = doc,
+                lines = linesForDoc,
+                charges = chargesForDoc,
+                taxLines = taxesForDoc,
+                party = matchedParty,
+                extraDetails = buildComplianceExtraDetails(doc),
+                printSettings = effectivePrintSettings,
+                linkedDocs = linksForDoc
+            )
+            val printed = VanijyaPdfPrintAndShareHelper.printPdf(
+                context = context,
+                file = result.file,
+                jobName = result.file.nameWithoutExtension
+            )
+            activeBanner = if (printed) {
+                "✓ Opened Print preview for ${doc.docNumber}"
+            } else {
+                "✓ Generated ${result.file.name} (${result.pageCount} page${if (result.pageCount == 1) "" else "s"})"
+            }
+        }
+
+    val downloadPdfForDoc: (TxnEntity, List<TxnLineEntity>, List<TxnChargeEntity>, List<TxnTaxLineEntity>) -> Unit =
+        { doc, linesForDoc, chargesForDoc, taxesForDoc ->
+            val matchedParty = parties.firstOrNull {
+                (doc.partyId.isNotBlank() && it.id == doc.partyId) ||
+                    it.name.equals(doc.partyName, ignoreCase = true)
+            }
+            val linksForDoc = txnLinks.filter { it.sourceTxnId == doc.id || it.targetTxnId == doc.id }
+            val result = Step3APdfAndCsvExporter.generateSalesVoucherPdf(
+                context = context,
+                company = activeCompany,
+                txn = doc,
+                lines = linesForDoc,
+                charges = chargesForDoc,
+                taxLines = taxesForDoc,
+                party = matchedParty,
+                extraDetails = buildComplianceExtraDetails(doc),
+                printSettings = effectivePrintSettings,
+                linkedDocs = linksForDoc
+            )
+            val saved = VanijyaPdfPrintAndShareHelper.savePdfToDownloads(context, result.file)
+            activeBanner = saved.fold(
+                onSuccess = { path -> "✓ Saved PDF to $path" },
+                onFailure = { "✓ Generated ${result.file.name}" }
+            )
+        }
 
     LaunchedEffect(showDocBuilderSheet) {
         onBuilderOpenChange(showDocBuilderSheet)
@@ -501,6 +828,14 @@ fun SalesFoundationScreen(
             }
             BillingLaunchAction.NEW_PAYMENT_IN -> {
                 selectedSegment = segments.indexOf("Payments")
+                paymentSheetDirection = "PAYMENT_IN"
+                paymentSheetPreselectedPartyId = null
+                showPaymentBuilderSheet = true
+            }
+            BillingLaunchAction.NEW_PAYMENT_OUT -> {
+                selectedSegment = segments.indexOf("Payments")
+                paymentSheetDirection = "PAYMENT_OUT"
+                paymentSheetPreselectedPartyId = null
                 showPaymentBuilderSheet = true
             }
             BillingLaunchAction.OPEN_CHEQUES -> {
@@ -840,12 +1175,13 @@ fun SalesFoundationScreen(
             .fillMaxSize()
             .testTag("billing_hub_screen")
     ) {
+        val navBottomPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("sales_billing_screen"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 196.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 196.dp + navBottomPad),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // 1. Header + Quick Tool Pills (Cheques, Recurring, Export CSV)
@@ -882,13 +1218,31 @@ fun SalesFoundationScreen(
                     val activeRecCount = recurringTemplates.count { !it.isDeleted && it.isActive }
                     FilterChip(
                         selected = false,
-                        onClick = { showPaymentBuilderSheet = true },
+                        onClick = {
+                            paymentSheetDirection = "PAYMENT_IN"
+                            paymentSheetPreselectedPartyId = null
+                            showPaymentBuilderSheet = true
+                        },
                         label = { Text("Payment-In") },
                         leadingIcon = {
                             Icon(Icons.Default.Add, contentDescription = "Payment-In", modifier = Modifier.size(16.dp))
                         },
                         colors = vanijyaFilterChipColors(),
                         modifier = Modifier.testTag("billing_chip_payment_in")
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            paymentSheetDirection = "PAYMENT_OUT"
+                            paymentSheetPreselectedPartyId = null
+                            showPaymentBuilderSheet = true
+                        },
+                        label = { Text("Payment-Out") },
+                        leadingIcon = {
+                            Icon(Icons.Default.Add, contentDescription = "Payment-Out", modifier = Modifier.size(16.dp))
+                        },
+                        colors = vanijyaFilterChipColors(),
+                        modifier = Modifier.testTag("billing_chip_payment_out")
                     )
                     FilterChip(
                         selected = false,
@@ -910,15 +1264,24 @@ fun SalesFoundationScreen(
                         colors = vanijyaFilterChipColors(),
                         modifier = Modifier.testTag("billing_chip_recurring")
                     )
-                    FilterChip(
-                        selected = false,
-                        onClick = {
-                            Step3APdfAndCsvExporter.exportSalesCsvAndShare(context, effectiveTxns)
-                            activeBanner = "✓ Exported Sales & GST Register CSV"
-                        },
-                        label = { Text("Export CSV") },
-                        colors = vanijyaFilterChipColors()
-                    )
+                    if (rolePerms.canExport(com.example.core.model.AppModule.SALES) || rolePerms.canExport(com.example.core.model.AppModule.PURCHASES)) {
+                        FilterChip(
+                            selected = false,
+                            onClick = { showBulkZipDialog = true },
+                            label = { Text("Export ZIP") },
+                            colors = vanijyaFilterChipColors(),
+                            modifier = Modifier.testTag("billing_chip_export_zip")
+                        )
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                Step3APdfAndCsvExporter.exportSalesCsvAndShare(context, effectiveTxns)
+                                activeBanner = "✓ Exported Sales & GST Register CSV"
+                            },
+                            label = { Text("Export CSV") },
+                            colors = vanijyaFilterChipColors()
+                        )
+                    }
                 }
             }
 
@@ -1104,24 +1467,7 @@ fun SalesFoundationScreen(
                 }
             }
 
-            if (!activeBanner.isNullOrBlank()) {
-                item(key = "billing_active_banner") {
-                    Surface(
-                        color = EmeraldPrimary.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { activeBanner = null }
-                    ) {
-                        Text(
-                            text = activeBanner!!,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = EmeraldPrimary,
-                            modifier = Modifier.padding(12.dp)
-                        )
-                    }
-                }
-            }
+            // Status confirmations are routed through the shared VanijyaSnackbarHost (see LaunchedEffect(activeBanner)).
 
             // 5. Document or Payment List Cards with Date Section Headers ("Today", "Yesterday", "This Week", "Earlier")
             if (currentSegmentName == "Payments") {
@@ -1189,18 +1535,70 @@ fun SalesFoundationScreen(
                                     { showPaymentBuilderSheet = true }
                                 } else null,
                                 onSharePdfClick = {
-                                    activeBanner = "✓ Shared Receipt PDF for ${pay.paymentNumber}"
+                                    val matchedParty = parties.firstOrNull {
+                                        (pay.partyId.isNotBlank() && it.id == pay.partyId) ||
+                                            it.name.equals(pay.partyName, ignoreCase = true)
+                                    }
+                                    renderPaymentPreview(
+                                        pay,
+                                        allocsForPay,
+                                        matchedParty,
+                                        effectivePrintSettings.templateFor(SalesDocTypes.PAYMENT_IN),
+                                        effectivePrintSettings.blackAndWhitePrint
+                                    )
                                 },
                                 onPrintClick = {
+                                    val matchedParty = parties.firstOrNull {
+                                        (pay.partyId.isNotBlank() && it.id == pay.partyId) ||
+                                            it.name.equals(pay.partyName, ignoreCase = true)
+                                    }
+                                    val res = Step3APdfAndCsvExporter.generatePaymentReceiptPdf(
+                                        context = context,
+                                        company = activeCompany,
+                                        payment = pay,
+                                        allocations = allocsForPay,
+                                        party = matchedParty,
+                                        printSettings = effectivePrintSettings
+                                    )
+                                    VanijyaPdfPrintAndShareHelper.printPdf(context, res.file, res.file.nameWithoutExtension)
                                     activeBanner = "✓ Sent Receipt ${pay.paymentNumber} to printer"
                                 },
                                 onDownloadPdfClick = {
-                                    activeBanner = "✓ Downloaded Receipt PDF for ${pay.paymentNumber}"
+                                    val matchedParty = parties.firstOrNull {
+                                        (pay.partyId.isNotBlank() && it.id == pay.partyId) ||
+                                            it.name.equals(pay.partyName, ignoreCase = true)
+                                    }
+                                    val res = Step3APdfAndCsvExporter.generatePaymentReceiptPdf(
+                                        context = context,
+                                        company = activeCompany,
+                                        payment = pay,
+                                        allocations = allocsForPay,
+                                        party = matchedParty,
+                                        printSettings = effectivePrintSettings
+                                    )
+                                    val saved = VanijyaPdfPrintAndShareHelper.savePdfToDownloads(context, res.file)
+                                    activeBanner = saved.fold(
+                                        onSuccess = { path -> "✓ Saved Receipt PDF to $path" },
+                                        onFailure = { "✓ Generated ${res.file.name}" }
+                                    )
+                                },
+                                onEditClick = {
+                                    editingPaymentId = pay.id
+                                    paymentSheetDirection = pay.paymentType.ifBlank { "PAYMENT_IN" }
+                                    paymentSheetPreselectedPartyId = pay.partyId.takeIf { it.isNotBlank() }
+                                    showPaymentBuilderSheet = true
+                                },
+                                onDeleteClick = {
+                                    onDeletePayment(pay.id, "Deleted from Payments register")
+                                    activeBanner = "✓ Deleted ${pay.paymentNumber} & reversed Cash/Bank entry"
                                 },
                                 onClick = {
                                     if (firstLinkedTxnId != null) {
                                         selectedDetailTxnId = firstLinkedTxnId
                                     } else {
+                                        editingPaymentId = pay.id
+                                        paymentSheetDirection = pay.paymentType.ifBlank { "PAYMENT_IN" }
+                                        paymentSheetPreselectedPartyId = pay.partyId.takeIf { it.isNotBlank() }
                                         showPaymentBuilderSheet = true
                                     }
                                 },
@@ -1268,14 +1666,22 @@ fun SalesFoundationScreen(
                                 }
                                 doc.docType == SalesDocTypes.PURCHASE_BILL -> {
                                     if (doc.balanceAmountPaise > 0L) {
-                                        "Pay" to { showPaymentBuilderSheet = true }
+                                        "Pay" to {
+                                            paymentSheetDirection = "PAYMENT_OUT"
+                                            paymentSheetPreselectedPartyId = doc.partyId.takeIf { it.isNotBlank() }
+                                            showPaymentBuilderSheet = true
+                                        }
                                     } else {
                                         null to null
                                     }
                                 }
                                 doc.docType in setOf(SalesDocTypes.TAX_INVOICE, SalesDocTypes.BILL_OF_SUPPLY, SalesDocTypes.CASH_SALE) -> {
                                     if (doc.balanceAmountPaise > 0L) {
-                                        "Receive Payment" to { showPaymentBuilderSheet = true }
+                                        "Receive Payment" to {
+                                            paymentSheetDirection = "PAYMENT_IN"
+                                            paymentSheetPreselectedPartyId = doc.partyId.takeIf { it.isNotBlank() }
+                                            showPaymentBuilderSheet = true
+                                        }
                                     } else if (nextConversionType != null) {
                                         "Convert to Sale" to {
                                             onConvertDocument(doc.id, nextConversionType)
@@ -1288,19 +1694,23 @@ fun SalesFoundationScreen(
                                 else -> null to null
                             }
 
-                            val exportOrSharePdf: () -> Unit = {
+                            val previewPdfAction: () -> Unit = {
                                 val linesForDoc = txnLines.filter { it.txnId == doc.id }
                                 val chargesForDoc = txnCharges.filter { it.txnId == doc.id }
                                 val taxesForDoc = txnTaxLines.filter { it.txnId == doc.id }
-                                Step3APdfAndCsvExporter.exportAndShareSalesVoucherPdf(
-                                    context = context,
-                                    company = activeCompany,
-                                    txn = doc,
-                                    lines = linesForDoc,
-                                    charges = chargesForDoc,
-                                    taxLines = taxesForDoc
-                                )
-                                activeBanner = "✓ Generated A4 GST PDF for ${doc.docNumber} (${doc.partyName})"
+                                openPdfPreviewForDoc(doc, linesForDoc, chargesForDoc, taxesForDoc)
+                            }
+                            val printPdfAction: () -> Unit = {
+                                val linesForDoc = txnLines.filter { it.txnId == doc.id }
+                                val chargesForDoc = txnCharges.filter { it.txnId == doc.id }
+                                val taxesForDoc = txnTaxLines.filter { it.txnId == doc.id }
+                                printPdfForDoc(doc, linesForDoc, chargesForDoc, taxesForDoc)
+                            }
+                            val downloadPdfAction: () -> Unit = {
+                                val linesForDoc = txnLines.filter { it.txnId == doc.id }
+                                val chargesForDoc = txnCharges.filter { it.txnId == doc.id }
+                                val taxesForDoc = txnTaxLines.filter { it.txnId == doc.id }
+                                downloadPdfForDoc(doc, linesForDoc, chargesForDoc, taxesForDoc)
                             }
 
                             DocumentCard(
@@ -1323,7 +1733,7 @@ fun SalesFoundationScreen(
                                 } else null,
                                 primaryActionLabel = primaryActionPair.first,
                                 onPrimaryActionClick = primaryActionPair.second,
-                                onSharePdfClick = exportOrSharePdf,
+                                onSharePdfClick = previewPdfAction,
                                 onEditClick = if (!isCancelled) {
                                     {
                                         editingTxnId = doc.id
@@ -1340,8 +1750,8 @@ fun SalesFoundationScreen(
                                     localFallbackDocs.add(0, copyDoc)
                                     activeBanner = "✓ Duplicated ${doc.docNumber} as ${copyDoc.docNumber}"
                                 },
-                                onPrintClick = exportOrSharePdf,
-                                onDownloadPdfClick = exportOrSharePdf,
+                                onPrintClick = printPdfAction,
+                                onDownloadPdfClick = downloadPdfAction,
                                 convertMenuLabel = if (!isCancelled && nextConversionType != null) {
                                     "Convert to ${SalesDocTypes.displayLabel(nextConversionType)}"
                                 } else null,
@@ -1369,19 +1779,31 @@ fun SalesFoundationScreen(
             }
         }
 
-        // Floating "New ..." Button creating the right document type for the current segment, collapsing to icon on scroll down
-        if (!showDocBuilderSheet) {
+        // Floating "New ..." Button (role-gated per segment)
+        val canCreateInSegment = if (currentSegmentName == "Purchases") {
+            rolePerms.canCreate(com.example.core.model.AppModule.PURCHASES)
+        } else {
+            rolePerms.canCreate(com.example.core.model.AppModule.SALES)
+        }
+        if (!showDocBuilderSheet && canCreateInSegment) {
             VanijyaExtendedFab(
                 text = "New $newDocLabel",
                 onClick = openBuilderForCurrentSegment,
                 icon = Icons.Default.Add,
                 containerColor = VioletPrimary,
-                contentColor = Color.White,
+                contentColor = BrandOnDarkSurface,
                 expanded = isFabExpanded,
                 testTag = "billing_fab_new_doc",
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 20.dp, bottom = 104.dp)
+                    .vanijyaFabInsets()
+            )
+        }
+
+        if (sharedSnackbar == null) {
+            VanijyaSnackbarHost(
+                hostState = localSnackbar.hostState,
+                modifier = Modifier.align(Alignment.BottomCenter)
             )
         }
     }
@@ -1482,9 +1904,20 @@ fun SalesFoundationScreen(
         }
 
         // Variant-specific state (Purchase, Returns, Challan)
-        var supplierBillNo by rememberSaveable(editingTxnId) { mutableStateOf("") }
-        var supplierBillDateText by rememberSaveable(editingTxnId) { mutableStateOf(dateFmt.format(Date())) }
-        var itcEligible by rememberSaveable(editingTxnId) { mutableStateOf(true) }
+        var supplierBillNo by rememberSaveable(editingTxnId) { mutableStateOf(editingTxn?.supplierBillNo ?: "") }
+        var supplierBillDateText by rememberSaveable(editingTxnId) {
+            val initialDate = editingTxn?.supplierBillDate?.takeIf { it > 0L } ?: System.currentTimeMillis()
+            mutableStateOf(dateFmt.format(Date(initialDate)))
+        }
+        var itcEligible by rememberSaveable(editingTxnId) { mutableStateOf(editingTxn?.itcEligible ?: true) }
+        var landedCostMode by remember(editingTxnId) {
+            mutableStateOf(
+                editingTxn?.landedCostMode?.let {
+                    runCatching { LandedCostAllocationMode.valueOf(it) }.getOrNull()
+                } ?: LandedCostAllocationMode.BY_VALUE
+            )
+        }
+        var billPhotoUri by rememberSaveable(editingTxnId) { mutableStateOf(editingTxn?.billPhotoUri ?: "") }
         var returnOriginalInvoiceNo by rememberSaveable(editingTxnId) {
             mutableStateOf(effectiveTxns.firstOrNull()?.docNumber ?: "INV/26-27/0001")
         }
@@ -1505,6 +1938,13 @@ fun SalesFoundationScreen(
         // Payment state — default mode is Cash (never Bank by default)
         var lastUsedPaymentMode by rememberSaveable { mutableStateOf("Cash") }
         var receivedPaymentMode by remember(editingTxnId) { mutableStateOf(lastUsedPaymentMode) }
+        var selectedImmediateBankAccountId by remember(editingTxnId, bankAccounts) {
+            val activeBanks = bankAccounts.filter { !it.isDeleted && it.isActive }
+            mutableStateOf(
+                activeBanks.firstOrNull { it.isDefault }?.id
+                    ?: activeBanks.firstOrNull()?.id.orEmpty()
+            )
+        }
         var receivedNowRupeesText by remember(editingTxnId, selectedDocType) {
             mutableStateOf(if (selectedDocType == SalesDocTypes.CASH_SALE) "FULL" else "")
         }
@@ -1516,6 +1956,18 @@ fun SalesFoundationScreen(
         var showUnsavedChangesDialog by remember { mutableStateOf(false) }
         var hasUnsavedChanges by remember { mutableStateOf(false) }
 
+        val pickSupplierBillPhotoLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.PickVisualMedia()
+        ) { pickedUri ->
+            if (pickedUri != null) {
+                val savedPath = SupplierBillPhotoHelper.savePhotoToSandbox(context, pickedUri)
+                if (savedPath != null) {
+                    billPhotoUri = savedPath
+                    hasUnsavedChanges = true
+                }
+            }
+        }
+
         // Line item editor / context menu / undo delete states
         var editingLineIndex by remember { mutableIntStateOf(-1) }
         var showLineEditorDialog by remember { mutableStateOf(false) }
@@ -1524,8 +1976,19 @@ fun SalesFoundationScreen(
 
         // Inline validation states
         var validationError by remember { mutableStateOf<String?>(null) }
-        var pendingNegativeStockWarnings by remember { mutableStateOf<List<String>>(emptyList()) }
+        var pendingNegativeStockWarnings by remember { mutableStateOf<List<NegativeStockWarning>>(emptyList()) }
         var pendingSaveModeForStockWarning by remember { mutableStateOf("SAVE") }
+
+        val draftPersistenceKey = "billing_draft_${activeCompany?.id ?: "default"}"
+
+        val reservedQtyByItemId = remember(effectiveTxns, txnLines, txnLinks, editingTxnId) {
+            StockValuationEngine.computeReservedQtyByItemId(
+                transactions = effectiveTxns,
+                txnLines = txnLines,
+                txnLinks = txnLinks,
+                excludeTxnId = editingTxnId
+            )
+        }
 
         val draftLines = remember(editingTxnId) {
             val list = mutableStateListOf<BillingDraftLineItem>()
@@ -1549,7 +2012,11 @@ fun SalesFoundationScreen(
                             taxInclusive = ln.taxInclusive,
                             batchId = ln.batchId,
                             batchNumber = ln.batchNumber,
-                            serialNumbersCsv = ln.serialNumbersCsv
+                            serialNumbersCsv = ln.serialNumbersCsv,
+                            itcEligible = ln.itcEligible,
+                            mfgDate = ln.mfgDate,
+                            expiryDate = ln.expiryDate,
+                            mrpPaise = ln.mrpPaise
                         )
                     )
                 }
@@ -1592,6 +2059,78 @@ fun SalesFoundationScreen(
                 }
             }
             list
+        }
+
+        LaunchedEffect(editingTxnId) {
+            if (editingTxnId == null && existingLines.isEmpty()) {
+                val savedJson = com.example.core.diagnostics.DraftPersistenceStore.loadDraft(context, draftPersistenceKey)
+                if (!savedJson.isNullOrBlank()) {
+                    runCatching {
+                        val obj = org.json.JSONObject(savedJson)
+                        val savedDocType = obj.optString("docType", "")
+                        if (savedDocType.isNotBlank()) selectedDocType = savedDocType
+                        val savedPartyName = obj.optString("partyName", "")
+                        if (savedPartyName.isNotBlank()) customPartyName = savedPartyName
+                        val savedPartyId = obj.optString("partyId", "")
+                        if (savedPartyId.isNotBlank()) selectedPartyId = savedPartyId
+                        val savedNotes = obj.optString("notes", "")
+                        if (savedNotes.isNotBlank()) notesDraft = savedNotes
+                        val linesArr = obj.optJSONArray("lines")
+                        if (linesArr != null && linesArr.length() > 0) {
+                            draftLines.clear()
+                            for (i in 0 until linesArr.length()) {
+                                val lo = linesArr.optJSONObject(i) ?: continue
+                                draftLines.add(
+                                    BillingDraftLineItem(
+                                        itemId = lo.optString("itemId", ""),
+                                        itemName = lo.optString("itemName", "Item"),
+                                        itemCode = lo.optString("itemCode", ""),
+                                        hsnSacCode = lo.optString("hsnSacCode", ""),
+                                        unit = lo.optString("unit", "PCS"),
+                                        qty = lo.optLong("qty", 1L).coerceAtLeast(1L),
+                                        unitPricePaise = lo.optLong("unitPricePaise", 0L),
+                                        purchaseCostPaise = lo.optLong("purchaseCostPaise", 0L),
+                                        taxRateBps = lo.optInt("taxRateBps", 1800)
+                                    )
+                                )
+                            }
+                        }
+                        hasUnsavedChanges = true
+                        activeBanner = "Restored unsaved draft from previous session"
+                    }
+                }
+            }
+        }
+
+        LaunchedEffect(hasUnsavedChanges, selectedDocType, selectedPartyId, customPartyName, notesDraft, draftLines.size) {
+            if (editingTxnId == null && hasUnsavedChanges) {
+                runCatching {
+                    val linesArr = org.json.JSONArray()
+                    draftLines.forEach { ln ->
+                        linesArr.put(
+                            org.json.JSONObject().apply {
+                                put("itemId", ln.itemId)
+                                put("itemName", ln.itemName)
+                                put("itemCode", ln.itemCode)
+                                put("hsnSacCode", ln.hsnSacCode)
+                                put("unit", ln.unit)
+                                put("qty", ln.qty)
+                                put("unitPricePaise", ln.unitPricePaise)
+                                put("purchaseCostPaise", ln.purchaseCostPaise)
+                                put("taxRateBps", ln.taxRateBps)
+                            }
+                        )
+                    }
+                    val payload = org.json.JSONObject().apply {
+                        put("docType", selectedDocType)
+                        put("partyId", selectedPartyId)
+                        put("partyName", customPartyName)
+                        put("notes", notesDraft)
+                        put("lines", linesArr)
+                    }.toString()
+                    com.example.core.diagnostics.DraftPersistenceStore.saveDraft(context, draftPersistenceKey, payload)
+                }
+            }
         }
 
         // Scroll to top when validation error triggers
@@ -1740,7 +2279,11 @@ fun SalesFoundationScreen(
             notesDraft,
             termsDraft,
             supplierBillNo,
+            supplierBillDateText,
             itcEligible,
+            landedCostMode,
+            billPhotoUri,
+            reservedQtyByItemId,
             returnOriginalInvoiceNo,
             returnSettlementMode,
             transportVehicleNo,
@@ -1773,21 +2316,21 @@ fun SalesFoundationScreen(
                     return@saveLambda
                 }
 
-                // 4. Negative Stock Warning check for outward stock documents
+                // 4. Negative Stock Warning check for outward stock documents (accounts for Sale Order reservations)
                 if (!ignoreNegativeStock &&
                     saveMode != "SAVE_AS_DRAFT" &&
                     SalesDocTypes.affectsStock(selectedDocType) &&
                     !SalesDocTypes.isInwardStock(selectedDocType)
                 ) {
-                    val warnings = draftLines.mapNotNull { dl ->
-                        val item = activeItems.firstOrNull { it.id == dl.itemId }
-                        if (item != null && item.itemType == "PRODUCT") {
-                            val totalOutQty = dl.qty + dl.freeQty
-                            if (totalOutQty > item.currentStockQty) {
-                                "${item.name}: Requested $totalOutQty ${dl.unit}, Available ${item.currentStockQty} ${item.primaryUnit}"
-                            } else null
-                        } else null
-                    }
+                    val warnings = StockValuationEngine.evaluateNegativeStockWarnings(
+                        docType = selectedDocType,
+                        requestedQtyByItemId = draftLines
+                            .filter { it.itemId.isNotBlank() }
+                            .groupBy { it.itemId }
+                            .mapValues { (_, grp) -> grp.sumOf { it.qty + it.freeQty } },
+                        items = activeItems,
+                        reservedQtyByItemId = reservedQtyByItemId
+                    )
                     if (warnings.isNotEmpty()) {
                         pendingNegativeStockWarnings = warnings
                         pendingSaveModeForStockWarning = saveMode
@@ -1803,7 +2346,12 @@ fun SalesFoundationScreen(
                 val balancePaise = (gstResult.grandTotalPaise - receivedPaise).coerceAtLeast(0L)
                 val computedStatus = when {
                     saveMode == "SAVE_AS_DRAFT" -> "Draft"
-                    selectedDocType == SalesDocTypes.CREDIT_NOTE && returnSettlementMode == "ADJUST" -> "Paid"
+                    selectedDocType == SalesDocTypes.PURCHASE_ORDER -> "Open"
+                    selectedDocType == SalesDocTypes.SALE_ORDER -> "Pending"
+                    selectedDocType == SalesDocTypes.DELIVERY_CHALLAN -> "Pending"
+                    selectedDocType in setOf(SalesDocTypes.ESTIMATE, SalesDocTypes.PROFORMA) -> "Open"
+                    selectedDocType in setOf(SalesDocTypes.CREDIT_NOTE, SalesDocTypes.DEBIT_NOTE) ->
+                        if (returnSettlementMode == "REFUND") "Refunded" else "Adjusted"
                     receivedPaise >= gstResult.grandTotalPaise && gstResult.grandTotalPaise > 0L -> "Paid"
                     receivedPaise > 0L -> "Partial"
                     else -> "Unpaid"
@@ -1813,12 +2361,14 @@ fun SalesFoundationScreen(
                 val finalDocNo = editingTxn?.docNumber?.takeIf { it.isNotBlank() }
                     ?: if (transactions.isEmpty()) formattedCustomDocNo else ""
 
+                val supplierBillDateMs = if (isPurchaseVariant(selectedDocType) && supplierBillDateText.isNotBlank()) {
+                    runCatching { dateFmt.parse(supplierBillDateText.trim())?.time }.getOrNull() ?: txnDateMillis
+                } else {
+                    0L
+                }
+
                 val combinedNotes = buildString {
                     if (notesDraft.isNotBlank()) append(notesDraft.trim())
-                    if (isPurchaseVariant(selectedDocType) && supplierBillNo.isNotBlank()) {
-                        if (isNotEmpty()) append(" • ")
-                        append("Supplier Bill: $supplierBillNo ($supplierBillDateText) • ITC: ${if (itcEligible) "Eligible" else "Blocked"}")
-                    }
                     if (isReturnVariant(selectedDocType) && returnOriginalInvoiceNo.isNotBlank()) {
                         if (isNotEmpty()) append(" • ")
                         append("Against: $returnOriginalInvoiceNo ($returnSettlementMode)")
@@ -1874,6 +2424,11 @@ fun SalesFoundationScreen(
                     amountInWords = gstResult.amountInWords,
                     warehouseId = "${companyId}_wh_main",
                     warehouseName = "Main Godown",
+                    supplierBillNo = if (isPurchaseVariant(selectedDocType)) supplierBillNo.trim() else "",
+                    supplierBillDate = supplierBillDateMs,
+                    itcEligible = if (isPurchaseVariant(selectedDocType)) itcEligible else true,
+                    landedCostMode = if (isPurchaseVariant(selectedDocType)) landedCostMode.name else "BY_VALUE",
+                    billPhotoUri = if (isPurchaseVariant(selectedDocType)) billPhotoUri else "",
                     createdAt = editingTxn?.createdAt ?: now,
                     updatedAt = now
                 )
@@ -1909,6 +2464,10 @@ fun SalesFoundationScreen(
                         igstPaise = cl.igstPaise,
                         cessPaise = cl.cessPaise,
                         lineTotalPaise = cl.lineTotalPaise,
+                        itcEligible = if (isPurchaseVariant(selectedDocType)) (itcEligible && (draft?.itcEligible ?: true)) else true,
+                        mfgDate = draft?.mfgDate ?: 0L,
+                        expiryDate = draft?.expiryDate ?: 0L,
+                        mrpPaise = draft?.mrpPaise ?: 0L,
                         createdAt = now,
                         updatedAt = now
                     )
@@ -1961,6 +2520,24 @@ fun SalesFoundationScreen(
                     } else {
                         localFallbackDocs.add(0, header)
                     }
+                }
+                val bankIdForDoc = if (receivedPaymentMode.equals("Cash", ignoreCase = true)) {
+                    ""
+                } else {
+                    selectedImmediateBankAccountId
+                }
+                if (onSaveOrUpdateDocumentWithBank != null) {
+                    onSaveOrUpdateDocumentWithBank(
+                        header,
+                        lineEntities,
+                        chargeEntities,
+                        taxEntities,
+                        null,
+                        null,
+                        receivedPaise,
+                        receivedPaymentMode.uppercase(Locale.getDefault()),
+                        bankIdForDoc
+                    )
                 } else {
                     onSaveOrUpdateDocument(
                         header,
@@ -1976,14 +2553,7 @@ fun SalesFoundationScreen(
 
                 if (saveMode == "SAVE_AND_SHARE") {
                     val shareTxn = header.copy(docNumber = header.docNumber.ifBlank { formattedCustomDocNo })
-                    Step3APdfAndCsvExporter.exportAndShareSalesVoucherPdf(
-                        context = context,
-                        company = activeCompany,
-                        txn = shareTxn,
-                        lines = lineEntities,
-                        charges = chargeEntities,
-                        taxLines = taxEntities
-                    )
+                    openPdfPreviewForDoc(shareTxn, lineEntities, chargeEntities, taxEntities)
                 }
 
                 selectedSegment = if (header.docType == SalesDocTypes.PURCHASE_BILL) {
@@ -1992,6 +2562,7 @@ fun SalesFoundationScreen(
                     segments.indexOf(SalesDocTypes.segmentForDocType(header.docType)).coerceAtLeast(0)
                 }
                 hasUnsavedChanges = false
+                com.example.core.diagnostics.DraftPersistenceStore.clearDraft(context, draftPersistenceKey)
 
                 if (saveMode == "SAVE_AND_NEW") {
                     editingTxnId = null
@@ -2033,10 +2604,7 @@ fun SalesFoundationScreen(
                 .testTag("shared_voucher_builder_screen")
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .imePadding()
-                    .navigationBarsPadding()
+                modifier = Modifier.fillMaxSize()
             ) {
                 // ====================================================================
                 // 1. TOP BAR: [X]  New Sale (or New Purchase / New Quotation...)  [Draft] [Save] [...]
@@ -2228,7 +2796,7 @@ fun SalesFoundationScreen(
                         }
                     }
 
-                    // Negative Stock Warning Banner
+                    // Negative Stock Warning Banner with Fix Suggestions (Add Purchase / Adjust Stock)
                     if (pendingNegativeStockWarnings.isNotEmpty()) {
                         item {
                             SectionCard(
@@ -2240,19 +2808,77 @@ fun SalesFoundationScreen(
                                 contentPadding = PaddingValues(14.dp)
                             ) {
                                 Text(
-                                    text = "⚠ Negative Stock Warning",
+                                    text = "Negative Stock Warning",
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                     color = AmberSale
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 pendingNegativeStockWarnings.forEach { warn ->
+                                    val reservedPart = if (warn.reservedQty > 0L) " • Reserved ${warn.reservedQty}" else ""
                                     Text(
-                                        text = "• $warn",
+                                        text = "• ${warn.itemName}: Need ${warn.requestedQty} ${warn.unit} (On hand ${warn.onHandQty}$reservedPart, Available ${warn.availableQty}, Shortfall ${warn.shortfallQty})",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(10.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    VanijyaButton(
+                                        text = "Add Purchase",
+                                        icon = Icons.Default.Add,
+                                        containerColor = PurchaseBlue,
+                                        onClick = {
+                                            val warningsSnapshot = pendingNegativeStockWarnings
+                                            pendingNegativeStockWarnings = emptyList()
+                                            selectedDocType = SalesDocTypes.PURCHASE_BILL
+                                            docPrefix = SalesDocTypes.defaultPrefix(SalesDocTypes.PURCHASE_BILL)
+                                            editingTxnId = null
+                                            draftLines.clear()
+                                            warningsSnapshot.forEach { w ->
+                                                val item = activeItems.firstOrNull { it.id == w.itemId }
+                                                if (item != null) {
+                                                    draftLines.add(
+                                                        BillingDraftLineItem(
+                                                            itemId = item.id,
+                                                            itemName = item.name,
+                                                            itemCode = item.itemCode,
+                                                            hsnSacCode = item.hsnSacCode,
+                                                            unit = item.primaryUnit,
+                                                            qty = w.shortfallQty.coerceAtLeast(1L),
+                                                            unitPricePaise = item.purchasePricePaise,
+                                                            purchaseCostPaise = item.purchasePricePaise,
+                                                            taxRateBps = item.taxRateBps,
+                                                            cessBps = item.cessBps,
+                                                            taxInclusive = item.taxInclusive
+                                                        )
+                                                    )
+                                                }
+                                            }
+                                            hasUnsavedChanges = true
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("builder_fix_add_purchase_btn")
+                                    )
+                                    VanijyaButton(
+                                        text = "Adjust Stock",
+                                        isOutlined = true,
+                                        onClick = {
+                                            pendingNegativeStockWarnings = emptyList()
+                                            hasUnsavedChanges = false
+                                            showDocBuilderSheet = false
+                                            editingTxnId = null
+                                            onNavigateToStock()
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("builder_fix_adjust_stock_btn")
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -2395,6 +3021,17 @@ fun SalesFoundationScreen(
                             },
                             onChallanHidePricesChange = {
                                 challanHidePrices = it
+                                hasUnsavedChanges = true
+                            },
+                            billPhotoUri = billPhotoUri,
+                            onAttachBillPhoto = {
+                                pickSupplierBillPhotoLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            onRemoveBillPhoto = {
+                                SupplierBillPhotoHelper.deletePhoto(billPhotoUri)
+                                billPhotoUri = ""
                                 hasUnsavedChanges = true
                             }
                         )
@@ -2636,8 +3273,102 @@ fun SalesFoundationScreen(
                                 hasUnsavedChanges = true
                             },
                             hideAmounts = hideAmounts,
-                            decimals = decimals
+                            decimals = decimals,
+                            isPurchase = isPurchaseVariant(selectedDocType),
+                            landedCostMode = landedCostMode,
+                            onLandedCostModeChange = {
+                                landedCostMode = it
+                                hasUnsavedChanges = true
+                            }
                         )
+                    }
+
+                    // G2. OPTIONAL NON-FORCING TDS SUGGESTION FOR PURCHASE BILLS (e.g. 194Q / 194C / 194J)
+                    if (selectedDocType == SalesDocTypes.PURCHASE_BILL &&
+                        gstResult.taxableSubtotalPaise > 0L &&
+                        data.tdsSections.isNotEmpty()
+                    ) {
+                        item(key = "purchase_tds_helper") {
+                            var dismissedPurchaseTdsKey by rememberSaveable { mutableStateOf("") }
+                            val purchaseFyCode = remember(txnDateMillis) {
+                                TaxLawVersionResolver.fyCodeForDate(txnDateMillis)
+                            }
+                            val partyObj = remember(parties, selectedPartyId) {
+                                parties.firstOrNull { it.id == selectedPartyId && !selectedPartyId.isNullOrBlank() }
+                            }
+                            val supplierPan = remember(partyObj, customPartyGstin) {
+                                partyObj?.pan?.takeIf { it.isNotBlank() }
+                                    ?: customPartyGstin.trim().uppercase().takeIf { it.length >= 12 }?.substring(2, 12).orEmpty()
+                            }
+                            val fyCumulativeSupplierPurchasesPaise = remember(transactions, purchaseFyCode, selectedPartyId, customPartyName) {
+                                val bounds = TaxLawVersionResolver.fyBoundsMs(purchaseFyCode)
+                                val fyStart = bounds.first
+                                val fyEnd = bounds.second
+                                transactions.filter {
+                                    !it.isDeleted &&
+                                        it.status != "Cancelled" &&
+                                        it.docType == SalesDocTypes.PURCHASE_BILL &&
+                                        it.txnDate in fyStart..fyEnd &&
+                                        ((!selectedPartyId.isNullOrBlank() && it.partyId == selectedPartyId) ||
+                                            (customPartyName.isNotBlank() && it.partyName.equals(customPartyName.trim(), ignoreCase = true)))
+                                }.sumOf { it.taxableSubtotalPaise }
+                            }
+                            val purchaseSuggestion = remember(
+                                gstResult.taxableSubtotalPaise,
+                                fyCumulativeSupplierPurchasesPaise,
+                                supplierPan,
+                                customPartyName,
+                                purchaseFyCode,
+                                data.tdsSections,
+                                notesDraft
+                            ) {
+                                TdsTcsCalculator.suggestTdsForPurchaseOrExpense(
+                                    categoryOrDescription = "goods purchase $notesDraft",
+                                    amountPaise = gstResult.taxableSubtotalPaise,
+                                    fyCumulativeToPartyPaise = fyCumulativeSupplierPurchasesPaise,
+                                    partyPan = supplierPan,
+                                    partyName = customPartyName.ifBlank { "Supplier" },
+                                    fyCode = purchaseFyCode,
+                                    sections = data.tdsSections,
+                                    isGoodsPurchase = true
+                                )
+                            }
+                            val suggestionKey = "${purchaseSuggestion?.sectionCode}|${gstResult.taxableSubtotalPaise}|${customPartyName.trim()}"
+                            if (purchaseSuggestion != null && dismissedPurchaseTdsKey != suggestionKey) {
+                                TdsSuggestionBanner(
+                                    suggestion = purchaseSuggestion,
+                                    onRecordTds = {
+                                        val now = System.currentTimeMillis()
+                                        val entry = TdsEntryEntity(
+                                            id = "tds_pur_${UUID.randomUUID().toString().take(10)}",
+                                            companyId = activeCompany?.id ?: "local",
+                                            fyCode = purchaseFyCode,
+                                            direction = Step7B2Constants.TDS_PAYABLE,
+                                            partyId = selectedPartyId.orEmpty(),
+                                            partyName = customPartyName.ifBlank { "Supplier" },
+                                            partyPan = supplierPan,
+                                            sectionCode = purchaseSuggestion.sectionCode,
+                                            sectionLabel = purchaseSuggestion.activeLawSectionLabel,
+                                            entryDateMs = txnDateMillis,
+                                            grossAmountPaise = gstResult.taxableSubtotalPaise,
+                                            rateBps = purchaseSuggestion.appliedRateBps,
+                                            tdsAmountPaise = purchaseSuggestion.suggestedTdsPaise,
+                                            certificateOrChallanNo = supplierBillNo.trim(),
+                                            sourceTxnId = editingTxn?.id.orEmpty(),
+                                            form26asAisAmountPaise = -1L,
+                                            status = "PENDING",
+                                            note = "Suggested on purchase bill",
+                                            createdAt = now,
+                                            updatedAt = now
+                                        )
+                                        callbacks.onSaveTdsEntry(entry)
+                                        dismissedPurchaseTdsKey = suggestionKey
+                                        activeBanner = "Recorded TDS ${purchaseSuggestion.activeLawSectionLabel} (${Money(purchaseSuggestion.suggestedTdsPaise).formatIndian()})"
+                                    },
+                                    onDismiss = { dismissedPurchaseTdsKey = suggestionKey }
+                                )
+                            }
+                        }
                     }
 
                     // H. PAYMENT CARD (Hidden for Quotation, Order, Challan; Cash default; Coral/Emerald Balance Due)
@@ -2665,6 +3396,12 @@ fun SalesFoundationScreen(
                                 onSelectPaymentMode = { mode ->
                                     receivedPaymentMode = mode
                                     lastUsedPaymentMode = mode
+                                    hasUnsavedChanges = true
+                                },
+                                bankAccounts = bankAccounts,
+                                selectedBankAccountId = selectedImmediateBankAccountId,
+                                onSelectBankAccount = { bankId ->
+                                    selectedImmediateBankAccountId = bankId
                                     hasUnsavedChanges = true
                                 }
                             )
@@ -2833,6 +3570,7 @@ fun SalesFoundationScreen(
                 catalogItems = activeItems,
                 itemBatches = itemBatches,
                 taxRates = taxRates,
+                reservedQtyByItemId = reservedQtyByItemId,
                 onDismiss = { showLineEditorDialog = false },
                 onSaveLine = { updatedItem ->
                     if (isEditingExistingLine) {
@@ -3162,7 +3900,6 @@ fun SalesFoundationScreen(
         val docTaxes = txnTaxLines.filter { it.txnId == detailTxn.id }
         val docLinks = txnLinks.filter { it.sourceTxnId == detailTxn.id || it.targetTxnId == detailTxn.id }
         val nextConversion = SalesDocTypes.nextConversionTarget(detailTxn.docType)
-        var showSharePreviewSheet by remember { mutableStateOf(false) }
 
         val detailSupplyType = remember(detailTxn.supplyType) {
             runCatching { GstSupplyType.valueOf(detailTxn.supplyType) }.getOrDefault(GstSupplyType.INTRA_STATE)
@@ -3413,6 +4150,28 @@ fun SalesFoundationScreen(
                     decimals = decimals
                 )
 
+                // Step 7A-2: Offline E-Invoice & E-Way Bill Helpers
+                val detailParty = parties.firstOrNull {
+                    (detailTxn.partyId.isNotBlank() && it.id == detailTxn.partyId) ||
+                        it.name.equals(detailTxn.partyName, ignoreCase = true)
+                }
+                InvoiceComplianceHelperSection(
+                    company = activeCompany,
+                    gstSetting = effectiveGstSetting,
+                    txn = detailTxn,
+                    lines = docLines,
+                    party = detailParty,
+                    einvoiceInfo = einvoiceByTxnId[detailTxn.id],
+                    ewayInfo = ewayByTxnId[detailTxn.id],
+                    onSaveEinvoice = { updated ->
+                        callbacks.onSaveEinvoiceInfo(updated) {}
+                    },
+                    onSaveEway = { updated ->
+                        callbacks.onSaveEwayInfo(updated) {}
+                    },
+                    onMessage = { msg -> activeBanner = msg }
+                )
+
                 // One-Tap Conversion + Share/PDF Preview + Edit Actions
                 if (nextConversion != null && detailTxn.status != "Cancelled") {
                     VanijyaButton(
@@ -3433,7 +4192,9 @@ fun SalesFoundationScreen(
                     VanijyaButton(
                         text = "Preview & Share PDF",
                         icon = Icons.Default.PictureAsPdf,
-                        onClick = { showSharePreviewSheet = true },
+                        onClick = {
+                            openPdfPreviewForDoc(detailTxn, docLines, docCharges, docTaxes)
+                        },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("invoice_detail_share_preview_btn")
@@ -3455,54 +4216,6 @@ fun SalesFoundationScreen(
                         )
                     }
                 }
-            }
-        }
-
-        // Share & PDF Preview Sheet (Reuses BillSummaryCard)
-        if (showSharePreviewSheet) {
-            GlassSheet(
-                onDismissRequest = { showSharePreviewSheet = false },
-                title = "PDF & Share Preview • ${detailTxn.docNumber}",
-                subtitle = "${detailTxn.partyName} • ${SalesDocTypes.displayLabel(detailTxn.docType)}"
-            ) {
-                BillSummaryCard(
-                    grossSubtotalPaise = detailTxn.grossSubtotalPaise.takeIf { it > 0L } ?: detailTxn.taxableSubtotalPaise,
-                    totalDiscountPaise = detailTxn.lineDiscountTotalPaise + detailTxn.invoiceDiscountPaise,
-                    taxableAmountPaise = detailTxn.taxableSubtotalPaise,
-                    cgstTotalPaise = detailTxn.cgstTotalPaise,
-                    sgstTotalPaise = detailTxn.sgstTotalPaise,
-                    igstTotalPaise = detailTxn.igstTotalPaise,
-                    cessTotalPaise = detailTxn.cessTotalPaise,
-                    otherChargesPaise = detailTxn.additionalChargesTotalPaise,
-                    roundOffPaise = detailTxn.roundOffPaise,
-                    grandTotalPaise = detailTxn.grandTotalPaise,
-                    amountInWords = detailTxn.amountInWords,
-                    supplyType = detailSupplyType,
-                    taxSlabBreakup = detailSlabBreakup,
-                    isEditable = false,
-                    hideAmounts = hideAmounts,
-                    decimals = decimals
-                )
-                VanijyaButton(
-                    text = "Generate & Share A4 PDF",
-                    icon = Icons.Default.Share,
-                    onClick = {
-                        Step3APdfAndCsvExporter.exportAndShareSalesVoucherPdf(
-                            context = context,
-                            company = activeCompany,
-                            txn = detailTxn,
-                            lines = docLines,
-                            charges = docCharges,
-                            taxLines = docTaxes
-                        )
-                        showSharePreviewSheet = false
-                        selectedDetailTxnId = null
-                        activeBanner = "✓ Generated & shared A4 PDF for ${detailTxn.docNumber}"
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("confirm_share_pdf_btn")
-                )
             }
         }
     }
@@ -3605,21 +4318,44 @@ fun SalesFoundationScreen(
     // SHEET 4: PAYMENT-IN BUILDER (Multi-mode, Bill-to-Bill Settlement, Cheque & Advance)
     // ============================================================================
     if (showPaymentBuilderSheet) {
+        val editingPayment = remember(editingPaymentId, payments) {
+            editingPaymentId?.let { id -> payments.firstOrNull { it.id == id && !it.isDeleted } }
+        }
         val activeParties = remember(parties) { parties.filter { !it.isDeleted } }
-        var selectedPartyId by remember { mutableStateOf(activeParties.firstOrNull()?.id ?: "") }
+        val activeBanks = remember(bankAccounts) { bankAccounts.filter { !it.isDeleted && it.isActive } }
+        val isPaymentOut = paymentSheetDirection == "PAYMENT_OUT"
+        var selectedPartyId by remember(paymentSheetDirection, paymentSheetPreselectedPartyId, editingPayment?.id) {
+            val preferred = editingPayment?.partyId?.takeIf { it.isNotBlank() }
+                ?: paymentSheetPreselectedPartyId?.takeIf { id -> activeParties.any { it.id == id } }
+            val fallback = if (isPaymentOut) {
+                activeParties.firstOrNull { it.partyType == "SUPPLIER" || it.partyType == "BOTH" }?.id
+            } else {
+                activeParties.firstOrNull { it.partyType == "CUSTOMER" || it.partyType == "BOTH" }?.id
+            }
+            mutableStateOf(preferred ?: fallback ?: activeParties.firstOrNull()?.id ?: "")
+        }
         val selectedParty = activeParties.firstOrNull { it.id == selectedPartyId }
 
-        val openPartyInvoices = remember(selectedPartyId, effectiveTxns) {
+        val openPartyInvoices = remember(selectedPartyId, effectiveTxns, paymentSheetDirection) {
             effectiveTxns.filter {
+                val matchesDirection = if (isPaymentOut) {
+                    it.docType == SalesDocTypes.PURCHASE_BILL
+                } else {
+                    it.docType in setOf(
+                        SalesDocTypes.TAX_INVOICE,
+                        SalesDocTypes.BILL_OF_SUPPLY,
+                        SalesDocTypes.CASH_SALE
+                    )
+                }
                 !it.isDeleted &&
                     it.partyId == selectedPartyId &&
                     it.balanceAmountPaise > 0L &&
                     it.status != "Cancelled" &&
-                    SalesDocTypes.affectsPartyLedger(it.docType)
+                    matchesDirection
             }
         }
 
-        val selectedInvoiceIds = remember(selectedPartyId) {
+        val selectedInvoiceIds = remember(selectedPartyId, paymentSheetDirection, editingPayment?.id) {
             mutableStateMapOf<String, Boolean>().apply {
                 openPartyInvoices.forEach { put(it.id, true) }
             }
@@ -3629,21 +4365,67 @@ fun SalesFoundationScreen(
             .filter { selectedInvoiceIds[it.id] == true }
             .sumOf { it.balanceAmountPaise } / 100L
 
-        var amountRupeesText by remember(selectedPartyId, defaultAllocatedRupees) {
-            mutableStateOf(if (defaultAllocatedRupees > 0L) defaultAllocatedRupees.toString() else "10000")
+        var amountRupeesText by remember(selectedPartyId, defaultAllocatedRupees, paymentSheetDirection, editingPayment?.id) {
+            val editRupees = editingPayment?.let { (it.totalAmountPaise / 100L).toString() }
+            mutableStateOf(editRupees ?: if (defaultAllocatedRupees > 0L) defaultAllocatedRupees.toString() else "10000")
         }
-        var discountRupeesText by remember { mutableStateOf("") }
-        var paymentMode by remember { mutableStateOf("UPI") }
+        var discountRupeesText by remember(editingPayment?.id) {
+            mutableStateOf(editingPayment?.discountPaise?.takeIf { it > 0L }?.let { (it / 100L).toString() } ?: "")
+        }
+        var paymentMode by remember(editingPayment?.id) { mutableStateOf(editingPayment?.primaryMode?.ifBlank { "UPI" } ?: "UPI") }
+        var selectedPaymentBankAccountId by remember(editingPayment?.id, activeBanks) {
+            val preferredBank = editingPayment?.bankAccountId?.takeIf { id -> activeBanks.any { it.id == id } }
+                ?: activeBanks.firstOrNull { it.isDefault }?.id
+                ?: activeBanks.firstOrNull()?.id.orEmpty()
+            mutableStateOf(preferredBank)
+        }
         var splitSecondMode by remember { mutableStateOf("CASH") }
-        var referenceNo by remember { mutableStateOf("") }
-        var chequeNumber by remember { mutableStateOf("") }
-        var chequeBank by remember { mutableStateOf("HDFC Bank") }
+        var referenceNo by remember(editingPayment?.id) { mutableStateOf(editingPayment?.referenceNo.orEmpty()) }
+        var chequeNumber by remember(editingPayment?.id) { mutableStateOf("") }
+        var chequeBank by remember(editingPayment?.id) {
+            mutableStateOf(activeBanks.firstOrNull { it.isDefault }?.bankName?.ifBlank { "HDFC Bank" } ?: "HDFC Bank")
+        }
 
         GlassSheet(
-            onDismissRequest = { showPaymentBuilderSheet = false },
-            title = "Record Payment-In (Receipt)",
-            subtitle = "Multi-mode receipt with bill-to-bill invoice allocation & automatic advance balance"
+            onDismissRequest = {
+                showPaymentBuilderSheet = false
+                editingPaymentId = null
+            },
+            title = when {
+                editingPayment != null -> "Edit ${if (isPaymentOut) "Payment-Out" else "Payment-In"} (${editingPayment.paymentNumber})"
+                isPaymentOut -> "Record Payment-Out (Supplier)"
+                else -> "Record Payment-In (Receipt)"
+            },
+            subtitle = if (isPaymentOut) {
+                "Pay supplier bills with bill-to-bill settlement and automatic Cash/Bank posting"
+            } else {
+                "Multi-mode receipt with bill-to-bill invoice allocation & automatic Cash/Bank posting"
+            }
         ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = !isPaymentOut,
+                    onClick = { paymentSheetDirection = "PAYMENT_IN" },
+                    label = { Text("Payment-In") },
+                    colors = vanijyaFilterChipColors(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("payment_sheet_mode_in")
+                )
+                FilterChip(
+                    selected = isPaymentOut,
+                    onClick = { paymentSheetDirection = "PAYMENT_OUT" },
+                    label = { Text("Payment-Out") },
+                    colors = vanijyaFilterChipColors(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("payment_sheet_mode_out")
+                )
+            }
+
             if (activeParties.isNotEmpty()) {
                 Row(
                     modifier = Modifier
@@ -3666,11 +4448,13 @@ fun SalesFoundationScreen(
                 OutlinedTextField(
                     value = amountRupeesText,
                     onValueChange = { amountRupeesText = it.filter(Char::isDigit).take(9) },
-                    label = { Text("Amount Received (₹)") },
+                    label = { Text(if (isPaymentOut) "Amount Paid (₹)" else "Amount Received (₹)") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     colors = vanijyaTextFieldColors(),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("payment_sheet_amount_input")
                 )
                 OutlinedTextField(
                     value = discountRupeesText,
@@ -3694,13 +4478,39 @@ fun SalesFoundationScreen(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf("UPI", "CASH", "BANK_NEFT", "CHEQUE", "SPLIT").forEach { mode ->
+                listOf("UPI", "CASH", "BANK_NEFT", "CARD", "CHEQUE", "SPLIT").forEach { mode ->
                     FilterChip(
                         selected = paymentMode == mode,
                         onClick = { paymentMode = mode },
                         label = { Text(mode) },
                         colors = vanijyaFilterChipColors()
                     )
+                }
+            }
+
+            if (paymentMode != "CASH" && activeBanks.isNotEmpty()) {
+                Text(
+                    text = "Bank Account (Posts automatically to Bank Statement)",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    activeBanks.forEach { bank ->
+                        FilterChip(
+                            selected = selectedPaymentBankAccountId == bank.id,
+                            onClick = { selectedPaymentBankAccountId = bank.id },
+                            label = {
+                                Text("${bank.accountName} ${com.example.core.model.CashBankConstants.maskAccountNumber(bank.accountNumber)}")
+                            },
+                            colors = vanijyaFilterChipColors(),
+                            modifier = Modifier.testTag("payment_sheet_bank_${bank.id}")
+                        )
+                    }
                 }
             }
 
@@ -3734,10 +4544,14 @@ fun SalesFoundationScreen(
                 )
             }
 
-            // Bill-to-Bill Invoice Settlement List
+            // Bill-to-Bill Settlement List
             if (openPartyInvoices.isNotEmpty()) {
                 Text(
-                    text = "Bill-to-Bill Invoice Settlement (${openPartyInvoices.size} Open Bills)",
+                    text = if (isPaymentOut) {
+                        "Settle Open Purchase Bills (${openPartyInvoices.size} Open)"
+                    } else {
+                        "Bill-to-Bill Invoice Settlement (${openPartyInvoices.size} Open Bills)"
+                    },
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     color = EmeraldPrimary
                 )
@@ -3781,15 +4595,22 @@ fun SalesFoundationScreen(
             }
 
             VanijyaButton(
-                text = "Save Payment-In & Settle Selected Bills",
+                text = if (isPaymentOut) "Save Payment-Out & Settle Bills" else "Save Payment-In & Settle Selected Bills",
                 onClick = {
                     val totalPaise = (amountRupeesText.toLongOrNull() ?: 0L) * 100L
                     val discPaise = (discountRupeesText.toLongOrNull() ?: 0L) * 100L
                     if (totalPaise > 0L) {
                         val now = System.currentTimeMillis()
                         val companyId = activeCompany?.id ?: "local"
-                        val payId = UUID.randomUUID().toString()
-                        val chqId = if (paymentMode == "CHEQUE") UUID.randomUUID().toString() else ""
+                        val payId = editingPayment?.id ?: UUID.randomUUID().toString()
+                        val chqId = if (paymentMode == "CHEQUE") {
+                            editingPayment?.chequeId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
+                        } else ""
+                        val chosenBank = if (paymentMode != "CASH") {
+                            activeBanks.firstOrNull { it.id == selectedPaymentBankAccountId }
+                                ?: activeBanks.firstOrNull { it.isDefault }
+                                ?: activeBanks.firstOrNull()
+                        } else null
 
                         var remainingPool = totalPaise + discPaise
                         val allocations = mutableListOf<PaymentAllocationEntity>()
@@ -3828,11 +4649,11 @@ fun SalesFoundationScreen(
                         val payment = PaymentEntity(
                             id = payId,
                             companyId = companyId,
-                            paymentNumber = "",
-                            paymentType = "PAYMENT_IN",
-                            paymentDate = now,
+                            paymentNumber = editingPayment?.paymentNumber.orEmpty(),
+                            paymentType = paymentSheetDirection,
+                            paymentDate = editingPayment?.paymentDate ?: now,
                             partyId = selectedParty?.id ?: "",
-                            partyName = selectedParty?.name ?: "Walk-in Party",
+                            partyName = selectedParty?.name ?: if (isPaymentOut) "Walk-in Supplier" else "Walk-in Party",
                             totalAmountPaise = totalPaise,
                             discountPaise = discPaise,
                             unallocatedAdvancePaise = advancePaise,
@@ -3840,9 +4661,11 @@ fun SalesFoundationScreen(
                             modesSplitJson = modesJson,
                             referenceNo = referenceNo.ifBlank { chequeNumber },
                             chequeId = chqId,
+                            bankAccountId = chosenBank?.id.orEmpty(),
+                            bankAccountName = chosenBank?.accountName.orEmpty(),
                             status = "Paid",
                             notes = if (advancePaise > 0L) "Includes ${Money(advancePaise).formatIndian()} advance" else "Bill-to-bill settlement",
-                            createdAt = now,
+                            createdAt = editingPayment?.createdAt ?: now,
                             updatedAt = now
                         )
 
@@ -3852,10 +4675,11 @@ fun SalesFoundationScreen(
                                 companyId = companyId,
                                 paymentId = payId,
                                 partyId = selectedParty?.id ?: "",
-                                partyName = selectedParty?.name ?: "Walk-in Party",
-                                chequeType = "RECEIVABLE",
+                                partyName = selectedParty?.name ?: if (isPaymentOut) "Walk-in Supplier" else "Walk-in Party",
+                                chequeType = if (isPaymentOut) "PAYABLE" else "RECEIVABLE",
                                 chequeNumber = chequeNumber.ifBlank { "901244" },
-                                bankName = chequeBank.ifBlank { "HDFC Bank" },
+                                bankName = chequeBank.ifBlank { chosenBank?.bankName ?: "HDFC Bank" },
+                                bankAccountId = chosenBank?.id.orEmpty(),
                                 chequeDate = now,
                                 dueDate = now + 2 * 86_400_000L,
                                 amountPaise = totalPaise,
@@ -3867,11 +4691,15 @@ fun SalesFoundationScreen(
 
                         onRecordPayment(payment, allocations, chequeEntity)
                         showPaymentBuilderSheet = false
-                        selectedSegment = 5
-                        activeBanner = "✓ Recorded Payment-In (${Money(totalPaise).formatIndian()}) • Settled ${allocations.size} bill(s)"
+                        editingPaymentId = null
+                        selectedSegment = segments.indexOf("Payments").coerceAtLeast(0)
+                        val label = if (isPaymentOut) "Payment-Out" else "Payment-In"
+                        activeBanner = "✓ ${if (editingPayment != null) "Updated" else "Recorded"} $label (${Money(totalPaise).formatIndian()}) • Settled ${allocations.size} bill(s)"
                     }
                 },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("payment_sheet_save_btn")
             )
         }
     }
@@ -4178,5 +5006,151 @@ fun SalesFoundationScreen(
                 modifier = Modifier.fillMaxWidth()
             )
         }
+    }
+
+    // Bulk Date-Range PDF ZIP Export Dialog
+    if (showBulkZipDialog) {
+        BulkPdfZipExportDialog(
+            company = activeCompany,
+            transactions = effectiveTxns,
+            txnLines = txnLines,
+            txnCharges = txnCharges,
+            txnTaxLines = txnTaxLines,
+            txnLinks = txnLinks,
+            parties = parties,
+            printSettings = effectivePrintSettings,
+            onDismiss = { showBulkZipDialog = false },
+            onExported = { msg -> activeBanner = msg }
+        )
+    }
+
+    // Zoomable PDF Preview Modal with Live Template Switcher + Accent Colour + B&W + Thermal BT Print + PDF/Image Share
+    previewPdfFile?.let { pdfFile ->
+        val activePreviewDocType = previewDocTuple?.first?.docType
+            ?: previewPaymentPair?.first?.paymentType?.ifBlank { SalesDocTypes.PAYMENT_IN }
+            ?: SalesDocTypes.TAX_INVOICE
+        ZoomablePdfPreviewDialog(
+            pdfFile = pdfFile,
+            title = previewPdfTitle,
+            subtitle = previewPdfSubtitle,
+            onDismiss = {
+                previewPdfFile = null
+                previewDocTuple = null
+                previewPaymentPair = null
+            },
+            onShare = { file ->
+                VanijyaPdfPrintAndShareHelper.sharePdf(
+                    context = context,
+                    file = file,
+                    chooserTitle = "Share $previewPdfTitle PDF",
+                    subject = "$previewPdfTitle - $previewPdfSubtitle"
+                )
+                activeBanner = "Shared ${file.name}"
+            },
+            defaultShareMode = effectivePrintSettings.defaultShareMode,
+            onShareAsImage = { file ->
+                VanijyaPdfPrintAndShareHelper.sharePdfAsImage(
+                    context = context,
+                    pdfFile = file,
+                    chooserTitle = "Share $previewPdfTitle as Image",
+                    subject = "$previewPdfTitle - $previewPdfSubtitle"
+                )
+                activeBanner = "Shared ${file.nameWithoutExtension} as Image"
+            },
+            onPrint = { file ->
+                val started = VanijyaPdfPrintAndShareHelper.printPdf(
+                    context = context,
+                    file = file,
+                    jobName = file.nameWithoutExtension
+                )
+                activeBanner = if (started) "Sent $previewPdfTitle to Print Framework" else "Ready to print ${file.name}"
+            },
+            onThermalPrint = { file ->
+                if (effectivePrintSettings.thermalPrinterAddress.isBlank()) {
+                    VanijyaPdfPrintAndShareHelper.printPdf(context, file, file.nameWithoutExtension)
+                    activeBanner = "No Bluetooth printer saved — opened Android Print Framework"
+                } else {
+                    val printerAddr = effectivePrintSettings.thermalPrinterAddress
+                    val printerName = effectivePrintSettings.thermalPrinterName
+                    val paperWidthMm = effectivePrintSettings.thermalPaperWidthMm
+                    activeBanner = "Sending to ${printerName.ifBlank { "thermal printer" }}..."
+                    previewPrintScope.launch(Dispatchers.IO) {
+                        val res = com.example.core.pdf.ThermalEscPosPrinter.printPdfToBluetoothThermal(
+                            context = context,
+                            pdfFile = file,
+                            deviceAddress = printerAddr,
+                            printerName = printerName,
+                            paperWidthMm = paperWidthMm
+                        )
+                        withContext(Dispatchers.Main) {
+                            when (res) {
+                                is com.example.core.pdf.ThermalPrintResult.Success ->
+                                    activeBanner = "Printed ${res.pagesPrinted} page(s) to ${res.printerName}"
+                                else -> {
+                                    VanijyaPdfPrintAndShareHelper.printPdf(context, file, file.nameWithoutExtension)
+                                    activeBanner = "Bluetooth printer unavailable — opened Android Print Framework"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            onSavedToDownloads = { path ->
+                activeBanner = "Saved PDF to $path"
+            },
+            selectedTemplate = previewActiveTemplate,
+            onSelectTemplate = { nextTemplate ->
+                previewDocTuple?.let { (doc, lists, party) ->
+                    onUpdatePdfPrintSettings { cur ->
+                        cur.copy(templateByDocType = cur.templateByDocType + (doc.docType to nextTemplate))
+                    }
+                    renderDocPreview(doc, lists.first, lists.second, lists.third, party, nextTemplate, previewActiveBw)
+                }
+                previewPaymentPair?.let { (pay, allocs, party) ->
+                    val pType = pay.paymentType.ifBlank { SalesDocTypes.PAYMENT_IN }
+                    onUpdatePdfPrintSettings { cur ->
+                        cur.copy(templateByDocType = cur.templateByDocType + (pType to nextTemplate))
+                    }
+                    renderPaymentPreview(pay, allocs, party, nextTemplate, previewActiveBw)
+                }
+            },
+            selectedAccentColor = effectivePrintSettings.accentColorFor(activePreviewDocType),
+            onSelectAccentColor = { nextColor ->
+                val updatedSettings = effectivePrintSettings.copy(
+                    accentColor = if (activePreviewDocType == SalesDocTypes.TAX_INVOICE) nextColor else effectivePrintSettings.accentColor,
+                    accentColorByDocType = effectivePrintSettings.accentColorByDocType + (activePreviewDocType to nextColor),
+                    blackAndWhitePrint = false
+                )
+                onUpdatePdfPrintSettings { cur ->
+                    cur.copy(
+                        accentColor = if (activePreviewDocType == SalesDocTypes.TAX_INVOICE) nextColor else cur.accentColor,
+                        accentColorByDocType = cur.accentColorByDocType + (activePreviewDocType to nextColor),
+                        blackAndWhitePrint = false
+                    )
+                }
+                previewDocTuple?.let { (doc, lists, party) ->
+                    renderDocPreview(
+                        doc, lists.first, lists.second, lists.third, party,
+                        previewActiveTemplate, false, updatedSettings
+                    )
+                }
+                previewPaymentPair?.let { (pay, allocs, party) ->
+                    renderPaymentPreview(
+                        pay, allocs, party,
+                        previewActiveTemplate, false, updatedSettings
+                    )
+                }
+            },
+            blackAndWhite = previewActiveBw,
+            onToggleBlackAndWhite = { nextBw ->
+                previewDocTuple?.let { (doc, lists, party) ->
+                    renderDocPreview(doc, lists.first, lists.second, lists.third, party, previewActiveTemplate, nextBw)
+                }
+                previewPaymentPair?.let { (pay, allocs, party) ->
+                    renderPaymentPreview(pay, allocs, party, previewActiveTemplate, nextBw)
+                }
+            },
+            renderVersion = previewRenderVersion
+        )
     }
 }

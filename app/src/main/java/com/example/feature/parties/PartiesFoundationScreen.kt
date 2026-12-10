@@ -18,10 +18,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -105,6 +108,7 @@ import com.example.core.designsystem.SegmentedTabs
 import com.example.core.designsystem.VanijyaButton
 import com.example.core.designsystem.VanijyaEmptyState
 import com.example.core.designsystem.VanijyaExtendedFab
+import com.example.core.designsystem.vanijyaFabInsets
 import com.example.core.designsystem.vanijyaFilterChipColors
 import com.example.core.designsystem.vanijyaTextFieldColors
 import com.example.core.model.CreditLimitCheckResult
@@ -147,10 +151,15 @@ fun PartiesFoundationScreen(
     onSaveParty: (PartyEntity, List<PartyAddressEntity>, List<PartyCustomFieldEntity>) -> Unit = { _, _, _ -> },
     onRecordLedgerEntry: (PartyLedgerEntryEntity) -> Unit = {},
     onDeleteParties: (List<String>) -> Unit = {},
-    onBulkImportParties: (List<PartyImportPreviewRow>, (Int) -> Unit) -> Unit = { _, cb -> cb(0) }
+    onBulkImportParties: (List<PartyImportPreviewRow>, (Int) -> Unit) -> Unit = { _, cb -> cb(0) },
+    partyNotes: List<com.example.core.database.PartyNoteEntity> = emptyList(),
+    onAddPartyNote: (String, String, String, Long?) -> Unit = { _, _, _, _ -> },
+    onTogglePartyNoteCompleted: (String, Boolean) -> Unit = { _, _ -> },
+    onDeletePartyNote: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val glass = LocalVanijyaGlass.current
+    val rolePerms = com.example.core.model.LocalRolePermissions.current
     val companyId = activeCompany?.id ?: "default_company"
 
     // Fallback in-memory list when rendered standalone in unit tests without Room
@@ -314,6 +323,13 @@ fun PartiesFoundationScreen(
         (listOf("All Groups") + (fromEntities + fromParties).distinct())
     }
 
+    val pendingFollowUpPartyIds = remember(partyNotes) {
+        partyNotes
+            .filter { !it.isDeleted && !it.isCompleted && it.followUpAtMs != null }
+            .map { it.partyId }
+            .toSet()
+    }
+
     val filteredParties = effectiveParties
         .filter { party ->
             val matchesRole = when (selectedTab) {
@@ -327,6 +343,7 @@ fun PartiesFoundationScreen(
                 "To Collect" -> party.currentBalancePaise > 0L
                 "To Pay" -> party.currentBalancePaise < 0L
                 "Over Credit Limit" -> party.creditLimitPaise > 0L && party.currentBalancePaise > party.creditLimitPaise
+                "Follow-ups" -> party.id in pendingFollowUpPartyIds
                 else -> true
             }
             val matchesQuery = searchQuery.isBlank() ||
@@ -374,12 +391,13 @@ fun PartiesFoundationScreen(
             .fillMaxSize()
             .testTag("parties_hub_screen")
     ) {
+        val navBottomPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("parties_lazy_column"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 180.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 180.dp + navBottomPad),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
@@ -592,12 +610,18 @@ fun PartiesFoundationScreen(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("All", "To Collect", "To Pay", "Over Credit Limit").forEach { bf ->
+                    listOf("All", "To Collect", "To Pay", "Over Credit Limit", "Follow-ups").forEach { bf ->
+                        val chipLabel = if (bf == "Follow-ups" && pendingFollowUpPartyIds.isNotEmpty()) {
+                            "Follow-ups (${pendingFollowUpPartyIds.size})"
+                        } else {
+                            bf
+                        }
                         FilterChip(
                             selected = selectedBalanceFilter == bf,
                             onClick = { selectedBalanceFilter = bf },
-                            label = { Text(bf) },
-                            colors = vanijyaFilterChipColors()
+                            label = { Text(chipLabel) },
+                            colors = vanijyaFilterChipColors(),
+                            modifier = Modifier.testTag("parties_filter_${bf.lowercase().replace(' ', '_')}")
                         )
                     }
                     groupNames.forEach { grp ->
@@ -957,21 +981,23 @@ fun PartiesFoundationScreen(
             }
         }
 
-        // Floating "Add Party" Button
-        VanijyaExtendedFab(
-            text = "Add Party",
-            onClick = {
-                editingParty = null
-                showPartyFormSheet = true
-            },
-            icon = Icons.Default.PersonAdd,
-            containerColor = EmeraldPrimary,
-            contentColor = MaterialTheme.colorScheme.surface,
-            testTag = "parties_fab_add_party",
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 20.dp, bottom = 104.dp)
-        )
+        // Floating "Add Party" Button (role-gated)
+        if (rolePerms.canCreate(com.example.core.model.AppModule.PARTIES)) {
+            VanijyaExtendedFab(
+                text = "Add Party",
+                onClick = {
+                    editingParty = null
+                    showPartyFormSheet = true
+                },
+                icon = Icons.Default.PersonAdd,
+                containerColor = EmeraldPrimary,
+                contentColor = MaterialTheme.colorScheme.surface,
+                testTag = "parties_fab_add_party",
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .vanijyaFabInsets()
+            )
+        }
     }
 
     // ========================================================================
@@ -1045,7 +1071,117 @@ fun PartiesFoundationScreen(
             title = if (existing == null) "Add Customer / Supplier" else "Edit ${existing.name}",
             subtitle = "Stored locally inside your encrypted SQLCipher party, party_address & party_ledger_entry tables",
             screenTestTag = "party_full_screen_editor",
-            backButtonTestTag = "party_form_back_btn"
+            backButtonTestTag = "party_form_back_btn",
+            bottomBarTestTag = "party_form_bottom_bar",
+            bottomBar = {
+                VanijyaButton(
+                    text = "Save Party",
+                    onClick = {
+                        if (nameDraft.isBlank()) {
+                            formError = "Party / Firm Name is required"
+                        } else if (gstinFormatCheck is Validators.ValidationResult.Invalid) {
+                            formError = gstinFormatCheck.reason
+                        } else {
+                            val now = System.currentTimeMillis()
+                            val openingMoney = runCatching { Money.parseInput(openingBalanceDraft) }.getOrDefault(Money.ZERO)
+                            val limitMoney = runCatching { Money.parseInput(creditLimitDraft) }.getOrDefault(Money.ZERO)
+                            val signedOpening = if (isToCollectDraft) openingMoney.paise else -openingMoney.paise
+
+                            val newParty = PartyEntity(
+                                id = partyId,
+                                companyId = companyId,
+                                name = nameDraft.trim(),
+                                partyType = partyTypeDraft,
+                                phone = phoneDraft.ifBlank { "9800000000" },
+                                altPhone = altPhoneDraft,
+                                email = emailDraft.trim(),
+                                gstin = gstinDraft.trim().uppercase(),
+                                pan = panDraft.trim().uppercase(),
+                                stateCode = stateCodeDraft,
+                                stateName = stateNameDraft,
+                                groupId = "${companyId}_grp_${groupNameDraft.lowercase().take(6)}",
+                                groupName = groupNameDraft,
+                                openingBalancePaise = openingMoney.paise,
+                                isToCollect = isToCollectDraft,
+                                currentBalancePaise = existing?.currentBalancePaise ?: signedOpening,
+                                creditLimitPaise = limitMoney.paise,
+                                creditDays = creditDaysDraft.toIntOrNull() ?: 30,
+                                priceListId = "${companyId}_pl_${priceListNameDraft.lowercase().take(6)}",
+                                priceListName = priceListNameDraft,
+                                notes = notesDraft.trim(),
+                                birthday = birthdayDraft.trim(),
+                                anniversary = anniversaryDraft.trim(),
+                                createdAt = existing?.createdAt ?: now,
+                                updatedAt = now
+                            )
+
+                            val addrList = buildList {
+                                if (billingAddressDraft.isNotBlank()) {
+                                    add(
+                                        PartyAddressEntity(
+                                            id = "${partyId}_bill",
+                                            companyId = companyId,
+                                            partyId = partyId,
+                                            addressType = "BILLING",
+                                            label = "Billing Office",
+                                            line1 = billingAddressDraft.trim(),
+                                            city = cityDraft.trim(),
+                                            stateCode = stateCodeDraft,
+                                            stateName = stateNameDraft,
+                                            pincode = pincodeDraft.trim(),
+                                            isDefault = true,
+                                            createdAt = now,
+                                            updatedAt = now
+                                        )
+                                    )
+                                }
+                                if (shippingAddressDraft.isNotBlank()) {
+                                    add(
+                                        PartyAddressEntity(
+                                            id = "${partyId}_ship",
+                                            companyId = companyId,
+                                            partyId = partyId,
+                                            addressType = "SHIPPING",
+                                            label = "Shipping Gate",
+                                            line1 = shippingAddressDraft.trim(),
+                                            city = cityDraft.trim(),
+                                            stateCode = stateCodeDraft,
+                                            stateName = stateNameDraft,
+                                            pincode = pincodeDraft.trim(),
+                                            isDefault = false,
+                                            createdAt = now,
+                                            updatedAt = now
+                                        )
+                                    )
+                                }
+                            }
+
+                            val customFields = if (customFieldValDraft.isNotBlank()) {
+                                listOf(
+                                    PartyCustomFieldEntity(
+                                        id = "${partyId}_cf1",
+                                        companyId = companyId,
+                                        partyId = partyId,
+                                        fieldKey = customFieldKeyDraft.ifBlank { "Custom Field" },
+                                        fieldValue = customFieldValDraft.trim(),
+                                        createdAt = now,
+                                        updatedAt = now
+                                    )
+                                )
+                            } else emptyList()
+
+                            onSaveParty(newParty, addrList, customFields)
+                            val idx = fallbackParties.indexOfFirst { it.id == newParty.id }
+                            if (idx >= 0) fallbackParties[idx] = newParty else fallbackParties.add(newParty)
+                            actionFeedback = "✓ Saved party master '${newParty.name}'"
+                            showPartyFormSheet = false
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("party_form_save_btn")
+                )
+            }
         ) {
             // Party Type: CUSTOMER / SUPPLIER / BOTH
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1356,113 +1492,6 @@ fun PartiesFoundationScreen(
                 )
             }
 
-            VanijyaButton(
-                text = "Save Party",
-                onClick = {
-                    if (nameDraft.isBlank()) {
-                        formError = "Party / Firm Name is required"
-                    } else if (gstinFormatCheck is Validators.ValidationResult.Invalid) {
-                        formError = gstinFormatCheck.reason
-                    } else {
-                        val now = System.currentTimeMillis()
-                        val openingMoney = runCatching { Money.parseInput(openingBalanceDraft) }.getOrDefault(Money.ZERO)
-                        val limitMoney = runCatching { Money.parseInput(creditLimitDraft) }.getOrDefault(Money.ZERO)
-                        val signedOpening = if (isToCollectDraft) openingMoney.paise else -openingMoney.paise
-
-                        val newParty = PartyEntity(
-                            id = partyId,
-                            companyId = companyId,
-                            name = nameDraft.trim(),
-                            partyType = partyTypeDraft,
-                            phone = phoneDraft.ifBlank { "9800000000" },
-                            altPhone = altPhoneDraft,
-                            email = emailDraft.trim(),
-                            gstin = gstinDraft.trim().uppercase(),
-                            pan = panDraft.trim().uppercase(),
-                            stateCode = stateCodeDraft,
-                            stateName = stateNameDraft,
-                            groupId = "${companyId}_grp_${groupNameDraft.lowercase().take(6)}",
-                            groupName = groupNameDraft,
-                            openingBalancePaise = openingMoney.paise,
-                            isToCollect = isToCollectDraft,
-                            currentBalancePaise = existing?.currentBalancePaise ?: signedOpening,
-                            creditLimitPaise = limitMoney.paise,
-                            creditDays = creditDaysDraft.toIntOrNull() ?: 30,
-                            priceListId = "${companyId}_pl_${priceListNameDraft.lowercase().take(6)}",
-                            priceListName = priceListNameDraft,
-                            notes = notesDraft.trim(),
-                            birthday = birthdayDraft.trim(),
-                            anniversary = anniversaryDraft.trim(),
-                            createdAt = existing?.createdAt ?: now,
-                            updatedAt = now
-                        )
-
-                        val addrList = buildList {
-                            if (billingAddressDraft.isNotBlank()) {
-                                add(
-                                    PartyAddressEntity(
-                                        id = "${partyId}_bill",
-                                        companyId = companyId,
-                                        partyId = partyId,
-                                        addressType = "BILLING",
-                                        label = "Billing Office",
-                                        line1 = billingAddressDraft.trim(),
-                                        city = cityDraft.trim(),
-                                        stateCode = stateCodeDraft,
-                                        stateName = stateNameDraft,
-                                        pincode = pincodeDraft.trim(),
-                                        isDefault = true,
-                                        createdAt = now,
-                                        updatedAt = now
-                                    )
-                                )
-                            }
-                            if (shippingAddressDraft.isNotBlank()) {
-                                add(
-                                    PartyAddressEntity(
-                                        id = "${partyId}_ship",
-                                        companyId = companyId,
-                                        partyId = partyId,
-                                        addressType = "SHIPPING",
-                                        label = "Shipping Gate",
-                                        line1 = shippingAddressDraft.trim(),
-                                        city = cityDraft.trim(),
-                                        stateCode = stateCodeDraft,
-                                        stateName = stateNameDraft,
-                                        pincode = pincodeDraft.trim(),
-                                        isDefault = false,
-                                        createdAt = now,
-                                        updatedAt = now
-                                    )
-                                )
-                            }
-                        }
-
-                        val customFields = if (customFieldValDraft.isNotBlank()) {
-                            listOf(
-                                PartyCustomFieldEntity(
-                                    id = "${partyId}_cf1",
-                                    companyId = companyId,
-                                    partyId = partyId,
-                                    fieldKey = customFieldKeyDraft.ifBlank { "Custom Field" },
-                                    fieldValue = customFieldValDraft.trim(),
-                                    createdAt = now,
-                                    updatedAt = now
-                                )
-                            )
-                        } else emptyList()
-
-                        onSaveParty(newParty, addrList, customFields)
-                        val idx = fallbackParties.indexOfFirst { it.id == newParty.id }
-                        if (idx >= 0) fallbackParties[idx] = newParty else fallbackParties.add(newParty)
-                        actionFeedback = "✓ Saved party master '${newParty.name}'"
-                        showPartyFormSheet = false
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("party_form_save_btn")
-            )
         }
     }
 
@@ -1674,6 +1703,19 @@ fun PartiesFoundationScreen(
                     }
                 }
             }
+
+            // Party Notes & Follow-ups Card (Step 9B Part e)
+            PartyNotesFollowUpsCard(
+                party = party,
+                notes = partyNotes.filter { it.partyId == party.id && !it.isDeleted },
+                canCreateOrEdit = rolePerms.canEdit(com.example.core.model.AppModule.PARTIES) ||
+                    rolePerms.canCreate(com.example.core.model.AppModule.PARTIES),
+                onAddNote = { text, followUpAtMs ->
+                    onAddPartyNote(party.id, party.name, text, followUpAtMs)
+                },
+                onToggleCompleted = onTogglePartyNoteCompleted,
+                onDeleteNote = onDeletePartyNote
+            )
 
             // Addresses if present
             if (addressesForParty.isNotEmpty()) {
