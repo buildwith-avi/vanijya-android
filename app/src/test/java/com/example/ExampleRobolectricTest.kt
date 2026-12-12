@@ -11,6 +11,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.core.database.CoreRepository
@@ -1073,6 +1075,7 @@ class ExampleRobolectricTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h891dp-mdpi")
     fun bottomNavigation_fiveTabsWithStock_twoScreensDeepToDashboardRoot_andFullScreenEditorsHideBar() {
         composeTestRule.setContent {
             VanijyaTheme(themeMode = ThemeMode.DARK) {
@@ -1121,35 +1124,40 @@ class ExampleRobolectricTest {
         assertEquals(0, composeTestRule.onAllNodesWithTag("bottom_nav_reports").fetchSemanticsNodes().size)
 
         // 2. Verify Reports is reachable from:
-        //    (a) Dashboard All Features grid tile, (b) Avatar menu, and (c) Dashboard top bar chart icon
+        //    (a) Dashboard All Features grid tile, and (b) Avatar menu (bottom bar hides on Reports!)
         composeTestRule.onNodeWithTag("home_dashboard_list")
             .performScrollToNode(hasTestTag("feature_tile_reports"))
         composeTestRule.onNodeWithTag("feature_tile_reports").performClick()
         composeTestRule.onNodeWithTag("reports_hub_screen").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("bottom_nav_home").performClick()
+        assertEquals(0, composeTestRule.onAllNodesWithTag("bottom_nav_home").fetchSemanticsNodes().size)
+        composeTestRule.onNodeWithTag("reports_back_button").performClick()
         composeTestRule.onNodeWithTag("home_dashboard_list").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("bottom_nav_home").assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("dashboard_profile_avatar").performClick()
         composeTestRule.onNodeWithTag("avatar_menu_reports").performClick()
         composeTestRule.onNodeWithTag("reports_hub_screen").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("bottom_nav_home").performClick()
-        composeTestRule.onNodeWithTag("home_dashboard_list").assertIsDisplayed()
+        assertEquals(0, composeTestRule.onAllNodesWithTag("bottom_nav_home").fetchSemanticsNodes().size)
 
-        // 3. TAB 1 (Dashboard): Go 2 screens deep (Dashboard -> Reports -> Sale Report Detail), tap Dashboard -> returns to Dashboard root
-        composeTestRule.onNodeWithTag("dashboard_top_bar_reports_btn").performClick()
-        composeTestRule.onNodeWithTag("reports_hub_screen").assertIsDisplayed()
+        // 3. TAB 1 (Dashboard): Go 2 screens deep (Dashboard -> Reports -> Sale Report Detail), back returns to Reports -> Dashboard
         composeTestRule.onNodeWithTag("reports_hub_screen")
             .performScrollToNode(hasTestTag("report_card_sale_report"))
         composeTestRule.onNodeWithTag("report_card_sale_report").performClick()
         composeTestRule.onNodeWithTag("report_detail_screen").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("bottom_nav_home").performClick()
+        assertEquals(0, composeTestRule.onAllNodesWithTag("bottom_nav_home").fetchSemanticsNodes().size)
+        composeTestRule.onNodeWithTag("report_detail_back_btn").performClick()
+        composeTestRule.onNodeWithTag("reports_hub_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("reports_back_button").performClick()
         composeTestRule.onNodeWithTag("home_dashboard_list").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("bottom_nav_home").assertIsDisplayed()
 
         // 4. TAB 2 (Billing): Go 2 screens deep (Billing -> Invoice Detail -> Invoice Audit & HSN Breakdown), tap Dashboard -> returns to Dashboard root
         composeTestRule.onNodeWithTag("bottom_nav_billing").performClick()
         composeTestRule.onNodeWithTag("sales_billing_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("sales_billing_screen")
             .performScrollToNode(hasTestTag("invoice_card_0"))
+        composeTestRule.onNodeWithTag("sales_billing_screen")
+            .performTouchInput { swipeUp(startY = centerY, endY = centerY - 220f) }
         composeTestRule.onNodeWithTag("invoice_card_0").performClick()
         composeTestRule.onNodeWithTag("invoice_detail_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("invoice_detail_open_audit_btn").performClick()
@@ -1162,6 +1170,8 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("parties_hub_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("parties_lazy_column")
             .performScrollToNode(hasTestTag("party_card_0"))
+        composeTestRule.onNodeWithTag("parties_lazy_column")
+            .performTouchInput { swipeUp(startY = centerY, endY = centerY - 220f) }
         composeTestRule.onNodeWithTag("party_card_0").performClick()
         composeTestRule.onNodeWithTag("party_detail_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("party_detail_open_aging_btn").performClick()
@@ -1182,6 +1192,8 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("items_fab_add_item").assertIsDisplayed()
         composeTestRule.onNodeWithTag("items_lazy_column")
             .performScrollToNode(hasTestTag("item_card_0"))
+        composeTestRule.onNodeWithTag("items_lazy_column")
+            .performTouchInput { swipeUp(startY = centerY, endY = centerY - 220f) }
         composeTestRule.onNodeWithTag("item_card_0").performClick()
         composeTestRule.onNodeWithTag("item_detail_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("item_detail_open_valuation_btn").performClick()

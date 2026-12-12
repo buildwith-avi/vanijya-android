@@ -121,10 +121,13 @@ import com.example.core.designsystem.FilterOption
 import com.example.core.designsystem.FilterSheet
 import com.example.core.designsystem.FilterSpec
 import com.example.core.designsystem.GlassCard
+import com.example.core.designsystem.GlassCardFlat
 import com.example.core.designsystem.GlassFullScreenEditor
 import com.example.core.designsystem.GlassSheet
 import com.example.core.designsystem.GlassSubScreen
 import com.example.core.designsystem.LocalVanijyaSnackbar
+import com.example.core.designsystem.EqualSegmentedTabs
+import com.example.core.designsystem.EqualSegmentedTabs
 import com.example.core.designsystem.SectionHeader
 import com.example.core.designsystem.SegmentedTabs
 import com.example.core.designsystem.StatusChip
@@ -1152,11 +1155,10 @@ fun ItemsFoundationScreen(
 
             // 3 Top-Level Stock Tabs: Items, Categories, Movements
             item {
-                SegmentedTabs(
+                EqualSegmentedTabs(
                     tabs = segments,
                     selectedIndex = selectedSegment,
                     onTabSelected = { idx -> updateFilterState { it.copy(selectedSegment = idx) } },
-                    scrollable = false,
                     testTagPrefix = "items_segment"
                 )
             }
@@ -3416,7 +3418,7 @@ fun ItemsFoundationScreen(
             )
 
             previewRows.forEach { row ->
-                GlassCard(
+                GlassCardFlat(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 16.dp,
                     accentTint = if (row.duplicateReason != null) CoralError else EmeraldPrimary,
@@ -3500,7 +3502,7 @@ fun ItemsFoundationScreen(
             )
 
             filteredHsn.take(25).forEach { hsn ->
-                GlassCard(
+                GlassCardFlat(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 16.dp,
                     contentPadding = PaddingValues(12.dp),

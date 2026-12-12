@@ -66,6 +66,7 @@ import com.example.core.designsystem.FilterDropdownChip
 import com.example.core.designsystem.FilterOption
 import com.example.core.designsystem.FilterSpec
 import com.example.core.designsystem.GlassCard
+import com.example.core.designsystem.GlassCardFlat
 import com.example.core.designsystem.GlassSheet
 import com.example.core.designsystem.GlassSubScreen
 import com.example.core.designsystem.StatusChip
@@ -866,7 +867,7 @@ fun CaPackSuccessSheet(
                 .testTag("ca_pack_success_sheet"),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            GlassCard(contentPadding = PaddingValues(14.dp)) {
+            GlassCardFlat(contentPadding = PaddingValues(14.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = progress.outputFileName,

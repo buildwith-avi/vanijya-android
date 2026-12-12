@@ -309,41 +309,39 @@ private fun RecordLeaveRequestSheet(
         title = "Record Leave Request",
         subtitle = "Approved leaves automatically mark attendance & deduct balance",
         bottomBar = {
-            BottomActionBar {
-                VanijyaButton(
-                    text = "Save Leave",
-                    icon = Icons.Default.Check,
-                    onClick = {
-                        val lt = selectedType ?: return@VanijyaButton
-                        val daysInt = (daysText.trim().toIntOrNull() ?: 1).coerceIn(1, 30)
-                        val startMs = Step6AConstants.dateKeyToEpochMs(todayKey)
-                        val endCal = Calendar.getInstance().apply {
-                            timeInMillis = startMs
-                            add(Calendar.DAY_OF_MONTH, daysInt - 1)
-                        }
-                        val endKey = Step6AConstants.toDateKey(endCal.timeInMillis)
-                        onSave(
-                            LeaveRequestEntity(
-                                id = UUID.randomUUID().toString(),
-                                companyId = companyId,
-                                employeeId = selectedEmp.id,
-                                employeeName = selectedEmp.fullName,
-                                leaveTypeId = lt.id,
-                                leaveTypeName = lt.name,
-                                startDateKey = todayKey,
-                                endDateKey = endKey,
-                                startDateMs = startMs,
-                                endDateMs = endCal.timeInMillis,
-                                daysX10 = daysInt * 10,
-                                isPaid = lt.isPaid,
-                                reason = reason.trim(),
-                                status = status
-                            )
+            VanijyaButton(
+                text = "Save Leave",
+                icon = Icons.Default.Check,
+                onClick = {
+                    val lt = selectedType ?: return@VanijyaButton
+                    val daysInt = (daysText.trim().toIntOrNull() ?: 1).coerceIn(1, 30)
+                    val startMs = Step6AConstants.dateKeyToEpochMs(todayKey)
+                    val endCal = Calendar.getInstance().apply {
+                        timeInMillis = startMs
+                        add(Calendar.DAY_OF_MONTH, daysInt - 1)
+                    }
+                    val endKey = Step6AConstants.toDateKey(endCal.timeInMillis)
+                    onSave(
+                        LeaveRequestEntity(
+                            id = UUID.randomUUID().toString(),
+                            companyId = companyId,
+                            employeeId = selectedEmp.id,
+                            employeeName = selectedEmp.fullName,
+                            leaveTypeId = lt.id,
+                            leaveTypeName = lt.name,
+                            startDateKey = todayKey,
+                            endDateKey = endKey,
+                            startDateMs = startMs,
+                            endDateMs = endCal.timeInMillis,
+                            daysX10 = daysInt * 10,
+                            isPaid = lt.isPaid,
+                            reason = reason.trim(),
+                            status = status
                         )
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+                    )
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
@@ -422,30 +420,28 @@ private fun LeaveTypeEditorSheet(
         onDismissRequest = onDismiss,
         title = if (existing != null) "Edit Leave Type" else "Add Leave Type",
         bottomBar = {
-            BottomActionBar {
-                VanijyaButton(
-                    text = "Save Leave Type",
-                    icon = Icons.Default.Check,
-                    onClick = {
-                        if (name.isBlank()) return@VanijyaButton
-                        val qDays = (quotaText.trim().toIntOrNull() ?: 10).coerceIn(0, 365)
-                        onSave(
-                            LeaveTypeEntity(
-                                id = existing?.id ?: UUID.randomUUID().toString(),
-                                companyId = companyId,
-                                name = name.trim(),
-                                code = code.trim().uppercase(Locale.US).ifBlank { name.trim().take(2).uppercase(Locale.US) },
-                                yearlyQuotaDaysX10 = qDays * 10,
-                                isPaid = isPaid,
-                                isSystemDefault = existing?.isSystemDefault ?: false,
-                                sortOrder = existing?.sortOrder ?: 10,
-                                isActive = true
-                            )
+            VanijyaButton(
+                text = "Save Leave Type",
+                icon = Icons.Default.Check,
+                onClick = {
+                    if (name.isBlank()) return@VanijyaButton
+                    val qDays = (quotaText.trim().toIntOrNull() ?: 10).coerceIn(0, 365)
+                    onSave(
+                        LeaveTypeEntity(
+                            id = existing?.id ?: UUID.randomUUID().toString(),
+                            companyId = companyId,
+                            name = name.trim(),
+                            code = code.trim().uppercase(Locale.US).ifBlank { name.trim().take(2).uppercase(Locale.US) },
+                            yearlyQuotaDaysX10 = qDays * 10,
+                            isPaid = isPaid,
+                            isSystemDefault = existing?.isSystemDefault ?: false,
+                            sortOrder = existing?.sortOrder ?: 10,
+                            isActive = true
                         )
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+                    )
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     ) {
         OutlinedTextField(
@@ -616,28 +612,26 @@ private fun HolidayEditorSheet(
         onDismissRequest = onDismiss,
         title = if (existing != null) "Edit Holiday" else "Add Holiday",
         bottomBar = {
-            BottomActionBar {
-                VanijyaButton(
-                    text = "Save Holiday",
-                    icon = Icons.Default.Check,
-                    onClick = {
-                        if (name.isBlank()) return@VanijyaButton
-                        onSave(
-                            HolidayEntity(
-                                id = existing?.id ?: UUID.randomUUID().toString(),
-                                companyId = companyId,
-                                holidayDateMs = Step6AConstants.dateKeyToEpochMs(dateKey),
-                                dateKey = dateKey,
-                                yearNumber = dateKey / 10000,
-                                name = name.trim(),
-                                holidayType = existing?.holidayType ?: "PUBLIC",
-                                notes = notes.trim()
-                            )
+            VanijyaButton(
+                text = "Save Holiday",
+                icon = Icons.Default.Check,
+                onClick = {
+                    if (name.isBlank()) return@VanijyaButton
+                    onSave(
+                        HolidayEntity(
+                            id = existing?.id ?: UUID.randomUUID().toString(),
+                            companyId = companyId,
+                            holidayDateMs = Step6AConstants.dateKeyToEpochMs(dateKey),
+                            dateKey = dateKey,
+                            yearNumber = dateKey / 10000,
+                            name = name.trim(),
+                            holidayType = existing?.holidayType ?: "PUBLIC",
+                            notes = notes.trim()
                         )
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+                    )
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     ) {
         OutlinedTextField(

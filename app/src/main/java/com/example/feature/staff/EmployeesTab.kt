@@ -46,7 +46,12 @@ import com.example.core.designsystem.FilterOption
 import com.example.core.designsystem.FilterSheet
 import com.example.core.designsystem.FilterSpec
 import com.example.core.designsystem.GlassCard
+import com.example.core.designsystem.StatGrid
+import com.example.core.designsystem.StatGridItem
 import com.example.core.designsystem.StatusChip
+import com.example.core.designsystem.VanijyaExtendedFab
+import com.example.core.designsystem.vanijyaFabInsets
+import com.example.core.designsystem.vanijyaTabListBottomPadding
 import com.example.core.designsystem.vanijyaTextFieldColors
 import com.example.core.model.Money
 import com.example.core.model.SalaryStructureCalculator
@@ -162,14 +167,37 @@ fun EmployeesTabContent(
         "$countLabel, monthly payroll $payrollLabel"
     }
 
+    val activeCount = remember(employees) { employees.count { !it.isDeleted && it.status == Step6AConstants.STATUS_ACTIVE } }
+    val inactiveCount = remember(employees) { employees.count { !it.isDeleted && it.status != Step6AConstants.STATUS_ACTIVE } }
+    val monthlyPayrollStr = if (hideAmounts) "₹ •••••" else Money(estimatedPayrollPaise).formatIndian(decimals = decimals)
+
     Box(modifier = modifier.fillMaxSize()) {
+        val listBottomPad = vanijyaTabListBottomPadding(extraFabSpace = true)
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("staff_employees_list"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 140.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = listBottomPad),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            item {
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 22.dp,
+                    accentTint = VioletPrimary,
+                    contentPadding = PaddingValues(14.dp)
+                ) {
+                    StatGrid(
+                        columns = 3,
+                        items = listOf(
+                            StatGridItem("Active", "$activeCount", EmeraldPrimary, testTag = "employees_stat_active"),
+                            StatGridItem("Inactive", "$inactiveCount", MaterialTheme.colorScheme.onSurfaceVariant, testTag = "employees_stat_inactive"),
+                            StatGridItem("Monthly", monthlyPayrollStr, VioletPrimary, testTag = "employees_stat_monthly")
+                        ),
+                        testTag = "employees_summary_stat_grid"
+                    )
+                }
+            }
             item {
                 OutlinedTextField(
                     value = searchQuery,
@@ -242,15 +270,13 @@ fun EmployeesTabContent(
             }
         }
 
-        ExtendedFloatingActionButton(
+        VanijyaExtendedFab(
             onClick = onAddEmployee,
-            icon = { Icon(Icons.Default.PersonAdd, contentDescription = "Add Employee") },
-            text = { Text("Add Employee", maxLines = 1, softWrap = false) },
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
+            icon = Icons.Default.PersonAdd,
+            text = "Add Employee",
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = 92.dp)
+                .vanijyaFabInsets()
                 .testTag("staff_add_employee_fab")
         )
     }

@@ -51,6 +51,8 @@ import com.example.core.designsystem.GlassSubScreen
 import com.example.core.designsystem.GlassTile
 import com.example.core.designsystem.StatTile
 import com.example.core.designsystem.StatusChip
+import com.example.core.designsystem.ToolGrid
+import com.example.core.designsystem.ToolGridItem
 import com.example.core.designsystem.VanijyaSnackbarHost
 import com.example.core.designsystem.rememberVanijyaSnackbarController
 import com.example.core.model.AdvanceTaxEstimator
@@ -647,113 +649,75 @@ fun TaxItrHubScreen(
                                 }
                             }
 
-                            // Step 7B-3 Primary Actions: ITR Data Sheet & CA Pack
+                            // Return Prep, CA Pack & Income-Tax Workpapers in equal 4-col ToolGrid
                             Text(
-                                text = "Return Prep & CA Pack",
+                                text = "Return prep and workpapers",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                GlassTile(
-                                    label = "ITR Data Sheet",
-                                    subtitle = "10 sections • PDF/XLSX",
-                                    icon = Icons.Default.Description,
-                                    accentColor = VioletPrimary,
-                                    onClick = { activeSubView = TaxSubView.ITR_DATA_SHEET },
-                                    testTag = "tax_tile_itr_datasheet",
-                                    modifier = Modifier.weight(1f)
-                                )
-                                GlassTile(
-                                    label = "CA Pack",
-                                    subtitle = "${fyEndChecklistReport.doneCount}/${fyEndChecklistReport.items.size} checks ready",
-                                    icon = Icons.Default.Archive,
-                                    accentColor = EmeraldPrimary,
-                                    onClick = { activeSubView = TaxSubView.FY_CHECKLIST },
-                                    testTag = "tax_tile_ca_pack",
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-
-                            // Modules Grid (2x3 GlassTiles)
-                            Text(
-                                text = "Income-Tax Workpapers",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
+                            ToolGrid(
+                                columns = 4,
+                                items = listOf(
+                                    ToolGridItem(
+                                        label = "ITR Data Sheet",
+                                        icon = Icons.Default.Description,
+                                        tint = VioletPrimary,
+                                        onClick = { activeSubView = TaxSubView.ITR_DATA_SHEET },
+                                        testTag = "tax_tile_itr_datasheet"
+                                    ),
+                                    ToolGridItem(
+                                        label = "CA Pack",
+                                        icon = Icons.Default.Archive,
+                                        tint = EmeraldPrimary,
+                                        onClick = { activeSubView = TaxSubView.FY_CHECKLIST },
+                                        testTag = "tax_tile_ca_pack"
+                                    ),
+                                    ToolGridItem(
+                                        label = "Presumptive Tax",
+                                        icon = Icons.Default.Assessment,
+                                        tint = EmeraldPrimary,
+                                        onClick = { activeSubView = TaxSubView.PRESUMPTIVE },
+                                        testTag = "tax_tile_presumptive"
+                                    ),
+                                    ToolGridItem(
+                                        label = "Fixed Assets",
+                                        icon = Icons.Default.Inventory2,
+                                        tint = GoldPrimary,
+                                        onClick = { activeSubView = TaxSubView.ASSETS },
+                                        testTag = "tax_tile_assets"
+                                    ),
+                                    ToolGridItem(
+                                        label = "TDS & TCS",
+                                        icon = Icons.Default.CompareArrows,
+                                        tint = VioletPrimary,
+                                        onClick = { activeSubView = TaxSubView.TDS_TCS },
+                                        testTag = "tax_tile_tds_tcs"
+                                    ),
+                                    ToolGridItem(
+                                        label = "Advance Tax",
+                                        icon = Icons.Default.CalendarMonth,
+                                        tint = PurchaseBlue,
+                                        onClick = { activeSubView = TaxSubView.ADVANCE_TAX },
+                                        testTag = "tax_tile_advance_tax"
+                                    ),
+                                    ToolGridItem(
+                                        label = "Other Data",
+                                        icon = Icons.Default.AccountBalance,
+                                        tint = AmberSale,
+                                        onClick = { activeSubView = TaxSubView.OTHER_DATA },
+                                        testTag = "tax_tile_other_data"
+                                    ),
+                                    ToolGridItem(
+                                        label = "GST Reco",
+                                        icon = Icons.Default.FactCheck,
+                                        tint = EmeraldPrimary,
+                                        onClick = { activeSubView = TaxSubView.GST_RECO },
+                                        testTag = "tax_tile_gst_reco"
+                                    )
+                                ),
+                                testTag = "tax_hub_tools_grid"
                             )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                GlassTile(
-                                    label = "Presumptive Tax",
-                                    subtitle = presumptiveReport.activeSectionRef,
-                                    icon = Icons.Default.Assessment,
-                                    accentColor = EmeraldPrimary,
-                                    onClick = { activeSubView = TaxSubView.PRESUMPTIVE },
-                                    testTag = "tax_tile_presumptive",
-                                    modifier = Modifier.weight(1f)
-                                )
-                                GlassTile(
-                                    label = "Fixed Assets & Depr",
-                                    subtitle = "${data.fixedAssets.count { !it.isDeleted }} assets",
-                                    icon = Icons.Default.Inventory2,
-                                    accentColor = GoldPrimary,
-                                    onClick = { activeSubView = TaxSubView.ASSETS },
-                                    testTag = "tax_tile_assets",
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                GlassTile(
-                                    label = "TDS & TCS Ledger",
-                                    subtitle = "Books vs 26AS / AIS",
-                                    icon = Icons.Default.CompareArrows,
-                                    accentColor = VioletPrimary,
-                                    onClick = { activeSubView = TaxSubView.TDS_TCS },
-                                    testTag = "tax_tile_tds_tcs",
-                                    modifier = Modifier.weight(1f)
-                                )
-                                GlassTile(
-                                    label = "Advance Tax",
-                                    subtitle = advanceTaxReport.advanceTaxSectionRef,
-                                    icon = Icons.Default.CalendarMonth,
-                                    accentColor = PurchaseBlue,
-                                    onClick = { activeSubView = TaxSubView.ADVANCE_TAX },
-                                    testTag = "tax_tile_advance_tax",
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                GlassTile(
-                                    label = "Other Return Data",
-                                    subtitle = "Capital, Loans & Banks",
-                                    icon = Icons.Default.AccountBalance,
-                                    accentColor = AmberSale,
-                                    onClick = { activeSubView = TaxSubView.OTHER_DATA },
-                                    testTag = "tax_tile_other_data",
-                                    modifier = Modifier.weight(1f)
-                                )
-                                GlassTile(
-                                    label = "GST Turnover Reco",
-                                    subtitle = if (gstRecoReport.isReconciled) "Matched" else "Review diff",
-                                    icon = Icons.Default.FactCheck,
-                                    accentColor = EmeraldPrimary,
-                                    onClick = { activeSubView = TaxSubView.GST_RECO },
-                                    testTag = "tax_tile_gst_reco",
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
 
                             Spacer(modifier = Modifier.height(12.dp))
                         }

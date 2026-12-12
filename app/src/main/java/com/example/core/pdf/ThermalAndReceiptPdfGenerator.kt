@@ -154,24 +154,51 @@ object ThermalAndReceiptPdfGenerator {
         val copies = printSettings.effectiveCopies().map { it.headerFor(printSettings.labelLanguage) }
         val innerW = builder.contentWidth
 
+        // Optional monochrome bitmap logo at top of thermal receipt (never prints signature on receipts)
+        val thermalLogoBitmap = if (printSettings.showLogoOnThermalReceipt && printSettings.shouldShowLogoFor(txn.docType)) {
+            ClassicGstInvoicePdfGenerator.loadLocalBitmapSafe(context, company?.logoUri.orEmpty(), maxDimPx = 240)?.let { raw ->
+                try {
+                    CompanyMediaProcessor.toMonochromeThermalBitmap(
+                        source = raw,
+                        maxWidthPx = if (is58) 128 else 168,
+                        maxHeightPx = if (is58) 54 else 70
+                    )
+                } finally {
+                    if (!raw.isRecycled) raw.recycle()
+                }
+            }
+        } else null
+
+        try {
         copies.forEachIndexed { copyIdx, copyHeader ->
             if (copyIdx > 0) builder.startNewPage()
 
-            // Header Block (Centered Firm Info + Title)
+            // Header Block (Optional Monochrome Logo + Centered Firm Info + Title)
             val headerLines = buildList {
                 if (!company?.address.isNullOrBlank()) add(company!!.address.trim())
                 if (!company?.phone.isNullOrBlank()) add("Ph: ${company!!.phone.trim()}")
                 if (!company?.gstin.isNullOrBlank()) add("GSTIN: ${company!!.gstin.trim()}")
             }.joinToString("\n")
 
+            val logoBoxH = if (thermalLogoBitmap != null) (if (is58) 28f else 36f) else 0f
+            val logoGap = if (thermalLogoBitmap != null) 4f else 0f
             val nameH = builder.measureTextHeight(firmName, innerW, 10.5f, true)
             val subH = if (headerLines.isNotBlank()) builder.measureTextHeight(headerLines, innerW, 6.6f, false) + 2f else 0f
             val titleH = builder.measureTextHeight(docTitle, innerW, 8.6f, true) + 3f
             val copyH = builder.measureTextHeight(copyHeader, innerW, 6.0f, false) + 1f
-            val headerBoxH = nameH + subH + titleH + copyH + 8f
+            val headerBoxH = logoBoxH + logoGap + nameH + subH + titleH + copyH + 8f
 
             builder.drawBorderedSection(heightPt = headerBoxH, drawBoxBorder = false, drawBottomRuleOnly = false, addGapAfter = false) { topY, leftX, w, _ ->
                 var y = topY + 2f
+                if (thermalLogoBitmap != null && !thermalLogoBitmap.isRecycled) {
+                    val logoMaxW = w * 0.55f
+                    val box = RectF(leftX + (w - logoMaxW) / 2f, y, leftX + (w + logoMaxW) / 2f, y + logoBoxH)
+                    val dst = CompanyMediaProcessor.fitBitmapRect(thermalLogoBitmap.width, thermalLogoBitmap.height, box)
+                    builder.addDrawCommand { canvas ->
+                        canvas.drawBitmap(thermalLogoBitmap, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
+                    }
+                    y += logoBoxH + logoGap
+                }
                 y += builder.drawTextInBox(firmName, leftX, y, w, 10.5f, builder.effectiveAccentColor, bold = true, align = PdfCellAlign.CENTER)
                 if (headerLines.isNotBlank()) {
                     y += 2f
@@ -400,6 +427,9 @@ object ThermalAndReceiptPdfGenerator {
         val result = builder.writeToFile(outFile)
         val elapsedMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
         return result.copy(generationTimeMs = elapsedMs)
+        } finally {
+            thermalLogoBitmap?.takeIf { !it.isRecycled }?.recycle()
+        }
     }
 
     /**
@@ -467,7 +497,30 @@ object ThermalAndReceiptPdfGenerator {
 
         val pad = if (isThermal) 4f else 7f
         val innerW = builder.contentWidth - pad * 2f
+        val isCompact = pageWidthPt <= 420
+        val showLogoForDoc = if (isThermal) {
+            printSettings.showLogoOnThermalReceipt && printSettings.shouldShowLogoFor(docType)
+        } else {
+            template != PdfTemplate.LETTERHEAD && printSettings.shouldShowLogoFor(docType)
+        }
+        val showSigForDoc = !isThermal && printSettings.shouldShowSignatureFor(docType)
 
+        val logoBitmap = if (showLogoForDoc) {
+            ClassicGstInvoicePdfGenerator.loadLocalBitmapSafe(context, company?.logoUri.orEmpty(), maxDimPx = 320)?.let { raw ->
+                if (isThermal) {
+                    try {
+                        CompanyMediaProcessor.toMonochromeThermalBitmap(raw, if (is58) 120 else 160, if (is58) 50 else 64)
+                    } finally {
+                        if (!raw.isRecycled) raw.recycle()
+                    }
+                } else raw
+            }
+        } else null
+        val signatureBitmap = if (showSigForDoc) {
+            ClassicGstInvoicePdfGenerator.loadLocalBitmapSafe(context, company?.signatureUri.orEmpty(), maxDimPx = 440)
+        } else null
+
+        try {
         // 1. Header
         val useBand = isModern && !builder.blackAndWhite
         val headerSub = buildList {
@@ -478,9 +531,24 @@ object ThermalAndReceiptPdfGenerator {
 
         val titleSize = if (isThermal) 9.5f else 13.5f
         val firmSize = if (isThermal) 10.5f else 14.5f
-        val headerH = builder.measureTextHeight(firmName, innerW, firmSize, true) +
-            (if (headerSub.isNotBlank()) builder.measureTextHeight(headerSub, innerW, 7.0f, false) + 3f else 0f) +
-            builder.measureTextHeight(docTitle, innerW, titleSize, true) + pad * 2f + 6f
+        val logoBoxPt = if (logoBitmap != null) {
+            when {
+                isThermal -> if (is58) 26f else 32f
+                isCompact -> printSettings.logoSize.compactPt
+                else -> printSettings.logoSize.standardPt
+            }
+        } else 0f
+        val logoGap = if (logoBitmap != null && !isThermal) 7f else 0f
+        val textColW = if (isThermal) innerW else (innerW - logoBoxPt - logoGap).coerceAtLeast(60f)
+
+        val textStackH = builder.measureTextHeight(firmName, textColW, firmSize, true) +
+            (if (headerSub.isNotBlank()) builder.measureTextHeight(headerSub, textColW, 7.0f, false) + 3f else 0f) +
+            builder.measureTextHeight(docTitle, textColW, titleSize, true) + 6f
+        val headerH = if (isThermal) {
+            (if (logoBitmap != null) logoBoxPt + 4f else 0f) + textStackH + pad * 2f
+        } else {
+            maxOf(logoBoxPt, textStackH) + pad * 2f
+        }
 
         builder.drawBorderedSection(
             heightPt = headerH,
@@ -490,20 +558,43 @@ object ThermalAndReceiptPdfGenerator {
             cornerRadiusPt = boxCorner
         ) { topY, leftX, _, _ ->
             var y = topY + pad
+            var textX = leftX + pad
             val align = if (isThermal) PdfCellAlign.CENTER else PdfCellAlign.LEFT
+            if (logoBitmap != null && !logoBitmap.isRecycled) {
+                if (isThermal) {
+                    val box = RectF(leftX + pad + (innerW - innerW * 0.55f) / 2f, y, leftX + pad + (innerW + innerW * 0.55f) / 2f, y + logoBoxPt)
+                    val dst = CompanyMediaProcessor.fitBitmapRect(logoBitmap.width, logoBitmap.height, box)
+                    builder.addDrawCommand { canvas ->
+                        canvas.drawBitmap(logoBitmap, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
+                    }
+                    y += logoBoxPt + 4f
+                } else {
+                    val logoTop = topY + (headerH - logoBoxPt) / 2f
+                    val box = RectF(textX, logoTop, textX + logoBoxPt, logoTop + logoBoxPt)
+                    val dst = CompanyMediaProcessor.fitBitmapRect(logoBitmap.width, logoBitmap.height, box)
+                    builder.addDrawCommand { canvas ->
+                        if (useBand) {
+                            val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL }
+                            canvas.drawRoundRect(RectF(box.left - 2f, box.top - 2f, box.right + 2f, box.bottom + 2f), 4f, 4f, bg)
+                        }
+                        canvas.drawBitmap(logoBitmap, null, dst, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                    }
+                    textX += logoBoxPt + logoGap
+                }
+            }
             y += builder.drawTextInBox(
-                firmName, leftX + pad, y, innerW, firmSize,
+                firmName, textX, y, textColW, firmSize,
                 if (useBand) Color.WHITE else builder.effectiveAccentColor, bold = true, align = align
             ) + 2f
             if (headerSub.isNotBlank()) {
                 y += builder.drawTextInBox(
-                    headerSub, leftX + pad, y, innerW, 7.0f,
+                    headerSub, textX, y, textColW, 7.0f,
                     if (useBand) Color.argb(230, 255, 255, 255) else VanijyaPdfConstants.COLOR_TEXT_SECONDARY,
                     align = align
                 ) + 4f
             }
             builder.drawTextInBox(
-                docTitle, leftX + pad, y, innerW, titleSize,
+                docTitle, textX, y, textColW, titleSize,
                 if (useBand) Color.WHITE else builder.effectiveAccentColor, bold = true, align = align
             )
         }
@@ -632,23 +723,44 @@ object ThermalAndReceiptPdfGenerator {
             }
         }
 
-        val sigH = if (isThermal) 38f else 56f
-        builder.drawBorderedSection(
-            heightPt = sigH,
-            drawBoxBorder = !isMinimal && !isThermal,
-            cornerRadiusPt = boxCorner,
-            addGapAfter = false
-        ) { topY, leftX, _, _ ->
-            if (isThermal) {
-                builder.drawTextInBox("For ${firmName.uppercase(Locale.ENGLISH)}", leftX + pad, topY + pad, innerW, 7.0f, VanijyaPdfConstants.COLOR_TEXT_PRIMARY, bold = true, align = PdfCellAlign.CENTER)
-                builder.drawTextInBox(labels.authorisedSignatory, leftX + pad, topY + sigH - 13f, innerW, 7.0f, VanijyaPdfConstants.COLOR_TEXT_SECONDARY, bold = true, align = PdfCellAlign.CENTER)
-            } else {
-                val halfW = innerW / 2f
+        // No signature on thermal receipts; non-thermal receipts show Receiver/Payee left & Authorised Signatory right
+        if (!isThermal) {
+            val sigH = ClassicGstInvoicePdfGenerator.computeAuthorisedSignatoryBlockHeight(
+                company = company,
+                compact = isCompact,
+                showSignature = showSigForDoc
+            )
+            builder.drawBorderedSection(
+                heightPt = sigH,
+                drawBoxBorder = !isMinimal,
+                cornerRadiusPt = boxCorner,
+                addGapAfter = false
+            ) { topY, leftX, _, _ ->
+                val halfW = builder.contentWidth / 2f
                 val leftSigLabel = if (isPaymentOut) labels.payeeSignature else labels.receiverSignature
-                builder.drawTextInBox(leftSigLabel, leftX + pad, topY + sigH - 14f, halfW - 6f, 7.2f, VanijyaPdfConstants.COLOR_TEXT_SECONDARY, bold = true, align = PdfCellAlign.CENTER)
-                val sigX = leftX + pad + halfW + 6f
-                builder.drawTextInBox("For ${firmName.uppercase(Locale.ENGLISH)}", sigX, topY + pad, halfW - 6f, 7.2f, VanijyaPdfConstants.COLOR_TEXT_PRIMARY, bold = true, align = PdfCellAlign.CENTER)
-                builder.drawTextInBox(labels.authorisedSignatory, sigX, topY + sigH - 14f, halfW - 6f, 7.2f, VanijyaPdfConstants.COLOR_TEXT_SECONDARY, bold = true, align = PdfCellAlign.CENTER)
+                if (!isMinimal) {
+                    builder.addDrawCommand { canvas ->
+                        canvas.drawLine(leftX + halfW, topY, leftX + halfW, topY + sigH, builder.borderPaint)
+                    }
+                }
+                builder.addDrawCommand { canvas ->
+                    val lineY = topY + sigH - 18f
+                    canvas.drawLine(leftX + pad + 12f, lineY, leftX + halfW - pad - 12f, lineY, builder.borderPaint)
+                }
+                builder.drawTextInBox(leftSigLabel, leftX + pad, topY + sigH - 15f, halfW - pad * 2f, 7.2f, VanijyaPdfConstants.COLOR_TEXT_SECONDARY, bold = true, align = PdfCellAlign.CENTER)
+                ClassicGstInvoicePdfGenerator.drawAuthorisedSignatoryColumn(
+                    builder = builder,
+                    company = company,
+                    firmName = firmName,
+                    signatureBitmap = signatureBitmap,
+                    showSignature = showSigForDoc,
+                    authorisedLabel = labels.authorisedSignatory,
+                    x = leftX + halfW,
+                    topY = topY,
+                    width = halfW,
+                    height = sigH,
+                    compact = isCompact
+                )
             }
         }
 
@@ -660,6 +772,10 @@ object ThermalAndReceiptPdfGenerator {
         val result = builder.writeToFile(outFile)
         val elapsedMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
         return result.copy(generationTimeMs = elapsedMs)
+        } finally {
+            logoBitmap?.takeIf { !it.isRecycled }?.recycle()
+            signatureBitmap?.takeIf { !it.isRecycled }?.recycle()
+        }
     }
 
     /**
@@ -821,6 +937,29 @@ object ThermalAndReceiptPdfGenerator {
 
         val pad = if (isThermal) 4f else 7f
         val innerW = builder.contentWidth - pad * 2f
+        val isCompact = pageWidthPt <= 420
+        val showLogoForDoc = if (isThermal) {
+            printSettings.showLogoOnThermalReceipt && printSettings.shouldShowLogoFor(docType)
+        } else {
+            template != PdfTemplate.LETTERHEAD && printSettings.shouldShowLogoFor(docType)
+        }
+        val showSigForDoc = !isThermal && printSettings.shouldShowSignatureFor(docType)
+        val logoBitmap = if (showLogoForDoc) {
+            ClassicGstInvoicePdfGenerator.loadLocalBitmapSafe(context, company?.logoUri.orEmpty(), maxDimPx = 320)?.let { raw ->
+                if (isThermal) {
+                    try {
+                        CompanyMediaProcessor.toMonochromeThermalBitmap(raw, if (is58) 120 else 160, if (is58) 50 else 64)
+                    } finally {
+                        if (!raw.isRecycled) raw.recycle()
+                    }
+                } else raw
+            }
+        } else null
+        val signatureBitmap = if (showSigForDoc) {
+            ClassicGstInvoicePdfGenerator.loadLocalBitmapSafe(context, company?.signatureUri.orEmpty(), maxDimPx = 440)
+        } else null
+
+        try {
         val useBand = isModern && !builder.blackAndWhite
         val headerSub = buildList {
             if (!company?.address.isNullOrBlank()) add(company!!.address.trim())
@@ -830,9 +969,24 @@ object ThermalAndReceiptPdfGenerator {
 
         val titleSize = if (isThermal) 9.5f else 13.0f
         val firmSize = if (isThermal) 10.5f else 14.0f
-        val headerH = builder.measureTextHeight(firmName, innerW, firmSize, true) +
-            (if (headerSub.isNotBlank()) builder.measureTextHeight(headerSub, innerW, 7.0f, false) + 3f else 0f) +
-            builder.measureTextHeight(docTitle, innerW, titleSize, true) + pad * 2f + 6f
+        val logoBoxPt = if (logoBitmap != null) {
+            when {
+                isThermal -> if (is58) 26f else 32f
+                isCompact -> printSettings.logoSize.compactPt
+                else -> printSettings.logoSize.standardPt
+            }
+        } else 0f
+        val logoGap = if (logoBitmap != null && !isThermal) 7f else 0f
+        val textColW = if (isThermal) innerW else (innerW - logoBoxPt - logoGap).coerceAtLeast(60f)
+
+        val textStackH = builder.measureTextHeight(firmName, textColW, firmSize, true) +
+            (if (headerSub.isNotBlank()) builder.measureTextHeight(headerSub, textColW, 7.0f, false) + 3f else 0f) +
+            builder.measureTextHeight(docTitle, textColW, titleSize, true) + 6f
+        val headerH = if (isThermal) {
+            (if (logoBitmap != null) logoBoxPt + 4f else 0f) + textStackH + pad * 2f
+        } else {
+            maxOf(logoBoxPt, textStackH) + pad * 2f
+        }
 
         builder.drawBorderedSection(
             heightPt = headerH,
@@ -842,20 +996,43 @@ object ThermalAndReceiptPdfGenerator {
             cornerRadiusPt = boxCorner
         ) { topY, leftX, _, _ ->
             var y = topY + pad
+            var textX = leftX + pad
             val align = if (isThermal) PdfCellAlign.CENTER else PdfCellAlign.LEFT
+            if (logoBitmap != null && !logoBitmap.isRecycled) {
+                if (isThermal) {
+                    val box = RectF(leftX + pad + (innerW - innerW * 0.55f) / 2f, y, leftX + pad + (innerW + innerW * 0.55f) / 2f, y + logoBoxPt)
+                    val dst = CompanyMediaProcessor.fitBitmapRect(logoBitmap.width, logoBitmap.height, box)
+                    builder.addDrawCommand { canvas ->
+                        canvas.drawBitmap(logoBitmap, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
+                    }
+                    y += logoBoxPt + 4f
+                } else {
+                    val logoTop = topY + (headerH - logoBoxPt) / 2f
+                    val box = RectF(textX, logoTop, textX + logoBoxPt, logoTop + logoBoxPt)
+                    val dst = CompanyMediaProcessor.fitBitmapRect(logoBitmap.width, logoBitmap.height, box)
+                    builder.addDrawCommand { canvas ->
+                        if (useBand) {
+                            val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL }
+                            canvas.drawRoundRect(RectF(box.left - 2f, box.top - 2f, box.right + 2f, box.bottom + 2f), 4f, 4f, bg)
+                        }
+                        canvas.drawBitmap(logoBitmap, null, dst, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                    }
+                    textX += logoBoxPt + logoGap
+                }
+            }
             y += builder.drawTextInBox(
-                firmName, leftX + pad, y, innerW, firmSize,
+                firmName, textX, y, textColW, firmSize,
                 if (useBand) Color.WHITE else builder.effectiveAccentColor, bold = true, align = align
             ) + 2f
             if (headerSub.isNotBlank()) {
                 y += builder.drawTextInBox(
-                    headerSub, leftX + pad, y, innerW, 7.0f,
+                    headerSub, textX, y, textColW, 7.0f,
                     if (useBand) Color.argb(230, 255, 255, 255) else VanijyaPdfConstants.COLOR_TEXT_SECONDARY,
                     align = align
                 ) + 4f
             }
             builder.drawTextInBox(
-                docTitle, leftX + pad, y, innerW, titleSize,
+                docTitle, textX, y, textColW, titleSize,
                 if (useBand) Color.WHITE else builder.effectiveAccentColor, bold = true, align = align
             )
         }
@@ -927,22 +1104,42 @@ object ThermalAndReceiptPdfGenerator {
             }
         }
 
-        val sigH = if (isThermal) 36f else 56f
-        builder.drawBorderedSection(
-            heightPt = sigH,
-            drawBoxBorder = !isMinimal && !isThermal,
-            cornerRadiusPt = boxCorner,
-            addGapAfter = false
-        ) { topY, leftX, _, _ ->
-            if (isThermal) {
-                builder.drawTextInBox("For ${firmName.uppercase(Locale.ENGLISH)}", leftX + pad, topY + pad, innerW, 7.0f, VanijyaPdfConstants.COLOR_TEXT_PRIMARY, bold = true, align = PdfCellAlign.CENTER)
-                builder.drawTextInBox(labels.authorisedSignatory, leftX + pad, topY + sigH - 13f, innerW, 7.0f, VanijyaPdfConstants.COLOR_TEXT_SECONDARY, bold = true, align = PdfCellAlign.CENTER)
-            } else {
-                val halfW = innerW / 2f
-                builder.drawTextInBox(leftSignatureLabel, leftX + pad, topY + sigH - 14f, halfW - 6f, 7.2f, VanijyaPdfConstants.COLOR_TEXT_SECONDARY, bold = true, align = PdfCellAlign.CENTER)
-                val sigX = leftX + pad + halfW + 6f
-                builder.drawTextInBox("For ${firmName.uppercase(Locale.ENGLISH)}", sigX, topY + pad, halfW - 6f, 7.2f, VanijyaPdfConstants.COLOR_TEXT_PRIMARY, bold = true, align = PdfCellAlign.CENTER)
-                builder.drawTextInBox(labels.authorisedSignatory, sigX, topY + sigH - 14f, halfW - 6f, 7.2f, VanijyaPdfConstants.COLOR_TEXT_SECONDARY, bold = true, align = PdfCellAlign.CENTER)
+        if (!isThermal) {
+            val sigH = ClassicGstInvoicePdfGenerator.computeAuthorisedSignatoryBlockHeight(
+                company = company,
+                compact = isCompact,
+                showSignature = showSigForDoc
+            )
+            builder.drawBorderedSection(
+                heightPt = sigH,
+                drawBoxBorder = !isMinimal,
+                cornerRadiusPt = boxCorner,
+                addGapAfter = false
+            ) { topY, leftX, _, _ ->
+                val halfW = builder.contentWidth / 2f
+                if (!isMinimal) {
+                    builder.addDrawCommand { canvas ->
+                        canvas.drawLine(leftX + halfW, topY, leftX + halfW, topY + sigH, builder.borderPaint)
+                    }
+                }
+                builder.addDrawCommand { canvas ->
+                    val lineY = topY + sigH - 18f
+                    canvas.drawLine(leftX + pad + 12f, lineY, leftX + halfW - pad - 12f, lineY, builder.borderPaint)
+                }
+                builder.drawTextInBox(leftSignatureLabel, leftX + pad, topY + sigH - 15f, halfW - pad * 2f, 7.2f, VanijyaPdfConstants.COLOR_TEXT_SECONDARY, bold = true, align = PdfCellAlign.CENTER)
+                ClassicGstInvoicePdfGenerator.drawAuthorisedSignatoryColumn(
+                    builder = builder,
+                    company = company,
+                    firmName = firmName,
+                    signatureBitmap = signatureBitmap,
+                    showSignature = showSigForDoc,
+                    authorisedLabel = labels.authorisedSignatory,
+                    x = leftX + halfW,
+                    topY = topY,
+                    width = halfW,
+                    height = sigH,
+                    compact = isCompact
+                )
             }
         }
 
@@ -954,5 +1151,9 @@ object ThermalAndReceiptPdfGenerator {
         val result = builder.writeToFile(outFile)
         val elapsedMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
         return result.copy(generationTimeMs = elapsedMs)
+        } finally {
+            logoBitmap?.takeIf { !it.isRecycled }?.recycle()
+            signatureBitmap?.takeIf { !it.isRecycled }?.recycle()
+        }
     }
 }

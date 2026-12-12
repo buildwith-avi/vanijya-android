@@ -75,6 +75,8 @@ data class AppPreferencesState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val reduceGlassEffects: Boolean = false,
     val autoLockTimeout: AutoLockTimeout = AutoLockTimeout.ONE_MINUTE,
+    val appLockEnabled: Boolean = true,
+    val appLockTipDismissed: Boolean = false,
     val hideAmounts: Boolean = false,
     val blockScreenshots: Boolean = false,
     val hideWidgetsOnLock: Boolean = true,
@@ -128,6 +130,8 @@ class CoreRepository @Inject constructor(
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val REDUCE_GLASS_EFFECTS = booleanPreferencesKey("reduce_glass_effects")
         val AUTO_LOCK_TIMEOUT = stringPreferencesKey("auto_lock_timeout")
+        val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
+        val APP_LOCK_TIP_DISMISSED = booleanPreferencesKey("app_lock_tip_dismissed")
         val HIDE_AMOUNTS = booleanPreferencesKey("hide_amounts")
         val BLOCK_SCREENSHOTS = booleanPreferencesKey("block_screenshots")
         val HIDE_WIDGETS_ON_LOCK = booleanPreferencesKey("hide_widgets_on_lock")
@@ -185,6 +189,8 @@ class CoreRepository @Inject constructor(
                             themeMode = runCatching { ThemeMode.valueOf(themeStr) }.getOrDefault(current.themeMode),
                             reduceGlassEffects = ds[Keys.REDUCE_GLASS_EFFECTS] ?: current.reduceGlassEffects,
                             autoLockTimeout = runCatching { AutoLockTimeout.valueOf(lockStr) }.getOrDefault(current.autoLockTimeout),
+                            appLockEnabled = ds[Keys.APP_LOCK_ENABLED] ?: current.appLockEnabled,
+                            appLockTipDismissed = ds[Keys.APP_LOCK_TIP_DISMISSED] ?: current.appLockTipDismissed,
                             hideAmounts = ds[Keys.HIDE_AMOUNTS] ?: current.hideAmounts,
                             blockScreenshots = ds[Keys.BLOCK_SCREENSHOTS] ?: current.blockScreenshots,
                             hideWidgetsOnLock = ds[Keys.HIDE_WIDGETS_ON_LOCK] ?: current.hideWidgetsOnLock,
@@ -246,6 +252,8 @@ class CoreRepository @Inject constructor(
             themeMode = runCatching { ThemeMode.valueOf(themeStr) }.getOrDefault(ThemeMode.SYSTEM),
             reduceGlassEffects = prefs.getBoolean("reduce_glass_effects", false),
             autoLockTimeout = runCatching { AutoLockTimeout.valueOf(lockStr) }.getOrDefault(AutoLockTimeout.ONE_MINUTE),
+            appLockEnabled = prefs.getBoolean("app_lock_enabled", true),
+            appLockTipDismissed = prefs.getBoolean("app_lock_tip_dismissed", false),
             hideAmounts = prefs.getBoolean("hide_amounts", false),
             blockScreenshots = prefs.getBoolean("block_screenshots", false),
             hideWidgetsOnLock = prefs.getBoolean("hide_widgets_on_lock", true),
@@ -336,6 +344,77 @@ class CoreRepository @Inject constructor(
 
     // Step 1 Flows
     fun observeCompanies(): Flow<List<CompanyEntity>> = coreDao.observeCompanies()
+    fun observeRecentlyDeletedCompanies(): Flow<List<CompanyEntity>> = coreDao.observeRecentlyDeletedCompanies()
+    fun observeFirmActivityLogs(): Flow<List<FirmActivityLogEntity>> = coreDao.observeFirmActivityLogs()
+
+    fun inspectFirmData(companyId: String): FirmDataSummary {
+        val db = database ?: return FirmDataSummary(companyId = companyId, businessName = "")
+        return FirmDeleteEngine.inspectFirmData(context, db, companyId)
+    }
+
+    fun softDeleteFirm(companyId: String, actorRole: AppRole): Result<FirmDataSummary> {
+        val db = database ?: return Result.failure(IllegalStateException("Database unavailable"))
+        return FirmDeleteEngine.softDeleteFirm(
+            context = context,
+            database = db,
+            companyId = companyId,
+            activeCompanyId = appPrefs.value.activeCompanyId,
+            actorRole = actorRole
+        )
+    }
+
+    fun restoreFirm(companyId: String, actorRole: AppRole): Result<String> {
+        val db = database ?: return Result.failure(IllegalStateException("Database unavailable"))
+        return FirmDeleteEngine.restoreFirm(
+            database = db,
+            companyId = companyId,
+            actorRole = actorRole
+        )
+    }
+
+    fun permanentlyDeleteFirm(companyId: String, actorRole: AppRole): Result<Int> {
+        val db = database ?: return Result.failure(IllegalStateException("Database unavailable"))
+        return FirmDeleteEngine.permanentlyDeleteFirm(
+            context = context,
+            database = db,
+            companyId = companyId,
+            actorRole = actorRole,
+            activeCompanyId = appPrefs.value.activeCompanyId
+        )
+    }
+
+    fun backupSingleFirm(
+        company: CompanyEntity,
+        destinationUri: android.net.Uri?,
+        password: CharArray?
+    ): Result<com.example.core.backup.VbkBackupResult> {
+        val db = database ?: return Result.failure(IllegalStateException("Database unavailable"))
+        return runCatching {
+            val fallbackDir = java.io.File(context.filesDir, "backups").apply { mkdirs() }
+            val fallbackFile = if (destinationUri == null) {
+                java.io.File(fallbackDir, com.example.core.backup.VbkConstants.buildBackupFileName(company.businessName))
+            } else null
+            val options = com.example.core.backup.VbkBackupOptions(
+                companyId = company.id,
+                businessName = company.businessName,
+                destinationMode = com.example.core.backup.VbkDestinationMode.SAF_FILE,
+                destinationUriString = destinationUri?.toString(),
+                destinationLabel = if (destinationUri != null) "Selected folder" else "App backups folder",
+                includeMedia = true,
+                encryptWithPassword = password != null && password.isNotEmpty(),
+                outputFileOverride = fallbackFile,
+                singleCompanyOnlyId = company.id
+            )
+            com.example.core.backup.VbkBackupEngine.createBackup(
+                context = context,
+                database = db,
+                prefs = appPrefs.value,
+                options = options,
+                password = password
+            )
+        }
+    }
+
     fun observeUsers(companyId: String): Flow<List<AppUserEntity>> = coreDao.observeUsers(companyId)
     fun observeRolePermissions(companyId: String): Flow<List<RolePermissionEntity>> = coreDao.observeRolePermissions(companyId)
     fun observeTaxRates(companyId: String): Flow<List<TaxRateEntity>> = coreDao.observeTaxRates(companyId)
@@ -690,10 +769,15 @@ class CoreRepository @Inject constructor(
 
     fun getLiveDatabase(): VanijyaDatabase? = database
 
-    suspend fun hasAppLockConfigured(): Boolean {
+    suspend fun hasStoredPin(): Boolean {
         val companyId = _appPrefs.value.activeCompanyId.ifBlank { return false }
         val users = coreDao.getUsersNow(companyId)
         return users.any { !it.isDeleted && it.isActive && it.pinHash.isNotBlank() && it.pinSalt.isNotBlank() }
+    }
+
+    suspend fun hasAppLockConfigured(): Boolean {
+        if (!_appPrefs.value.appLockEnabled) return false
+        return hasStoredPin()
     }
 
     suspend fun applyRestoredSettingsAndCompany(
@@ -750,9 +834,12 @@ class CoreRepository @Inject constructor(
                 }
             }
         }
+        val lockEnabled = !newPin.isNullOrBlank() && newPin.length == 6
         updatePreferences {
             it.copy(
-                biometricEnabled = !newPin.isNullOrBlank() && enableBiometric,
+                appLockEnabled = lockEnabled,
+                appLockTipDismissed = if (lockEnabled) true else false,
+                biometricEnabled = lockEnabled && enableBiometric,
                 onboardingCompleted = true
             )
         }
@@ -781,6 +868,8 @@ class CoreRepository @Inject constructor(
             .putString("theme_mode", updated.themeMode.name)
             .putBoolean("reduce_glass_effects", updated.reduceGlassEffects)
             .putString("auto_lock_timeout", updated.autoLockTimeout.name)
+            .putBoolean("app_lock_enabled", updated.appLockEnabled)
+            .putBoolean("app_lock_tip_dismissed", updated.appLockTipDismissed)
             .putBoolean("hide_amounts", updated.hideAmounts)
             .putBoolean("block_screenshots", updated.blockScreenshots)
             .putBoolean("hide_widgets_on_lock", updated.hideWidgetsOnLock)
@@ -814,6 +903,8 @@ class CoreRepository @Inject constructor(
                     ds[Keys.THEME_MODE] = updated.themeMode.name
                     ds[Keys.REDUCE_GLASS_EFFECTS] = updated.reduceGlassEffects
                     ds[Keys.AUTO_LOCK_TIMEOUT] = updated.autoLockTimeout.name
+                    ds[Keys.APP_LOCK_ENABLED] = updated.appLockEnabled
+                    ds[Keys.APP_LOCK_TIP_DISMISSED] = updated.appLockTipDismissed
                     ds[Keys.HIDE_AMOUNTS] = updated.hideAmounts
                     ds[Keys.BLOCK_SCREENSHOTS] = updated.blockScreenshots
                     ds[Keys.HIDE_WIDGETS_ON_LOCK] = updated.hideWidgetsOnLock
@@ -856,7 +947,8 @@ class CoreRepository @Inject constructor(
         signatureUri: String,
         ownerPin: String,
         biometricEnabled: Boolean,
-        languageCode: String
+        languageCode: String,
+        appLockEnabled: Boolean = true
     ): CompanyEntity {
         val now = System.currentTimeMillis()
         val companyId = UUID.randomUUID().toString()
@@ -888,14 +980,15 @@ class CoreRepository @Inject constructor(
         )
         coreDao.upsertCompany(company)
 
-        val ownerSalted = PinHasher.hashPin(ownerPin.ifBlank { "123456" })
+        val ownerHasPin = appLockEnabled && ownerPin.length == 6
+        val ownerSalted = if (ownerHasPin) PinHasher.hashPin(ownerPin) else if (appLockEnabled) PinHasher.hashPin("123456") else null
         val ownerUser = AppUserEntity(
             id = UUID.randomUUID().toString(),
             companyId = companyId,
             fullName = "Business Owner",
             role = AppRole.OWNER.name,
-            pinHash = ownerSalted.hashHex,
-            pinSalt = ownerSalted.saltHex,
+            pinHash = ownerSalted?.hashHex.orEmpty(),
+            pinSalt = ownerSalted?.saltHex.orEmpty(),
             isActive = true,
             createdAt = now,
             updatedAt = now
@@ -1140,7 +1233,9 @@ class CoreRepository @Inject constructor(
                 activeUserRole = AppRole.OWNER,
                 languageCode = languageCode,
                 fyStartMonth = fyStartMonth,
-                biometricEnabled = biometricEnabled,
+                appLockEnabled = appLockEnabled,
+                appLockTipDismissed = appLockEnabled,
+                biometricEnabled = appLockEnabled && biometricEnabled,
                 onboardingCompleted = true
             )
         }
@@ -2232,6 +2327,104 @@ class CoreRepository @Inject constructor(
             )
         )
         return true
+    }
+
+    suspend fun createOwnerPinAndEnableLock(
+        newPin: String,
+        enableBiometric: Boolean
+    ): Pair<Boolean, String> {
+        if (newPin.length != 6 || !newPin.all(Char::isDigit)) {
+            return false to "PIN must be 6 digits"
+        }
+        val companyId = _appPrefs.value.activeCompanyId.ifBlank {
+            coreDao.getCompaniesNow().firstOrNull()?.id.orEmpty()
+        }
+        if (companyId.isBlank()) return false to "No active firm found"
+        val now = System.currentTimeMillis()
+        val users = coreDao.getUsersNow(companyId)
+        val owner = users.firstOrNull { !it.isDeleted && it.id == _appPrefs.value.activeUserId }
+            ?: users.firstOrNull { !it.isDeleted && it.role == AppRole.OWNER.name }
+            ?: users.firstOrNull { !it.isDeleted }
+            ?: return false to "No owner user found"
+        val salted = PinHasher.hashPin(newPin)
+        coreDao.upsertUser(
+            owner.copy(
+                pinHash = salted.hashHex,
+                pinSalt = salted.saltHex,
+                updatedAt = now
+            )
+        )
+        updatePreferences {
+            it.copy(
+                appLockEnabled = true,
+                appLockTipDismissed = true,
+                biometricEnabled = enableBiometric
+            )
+        }
+        coreDao.insertAuditLog(
+            AuditLogEntity(
+                id = UUID.randomUUID().toString(),
+                companyId = companyId,
+                userId = owner.id,
+                userName = owner.fullName,
+                action = "APP_LOCK_ENABLED",
+                entityType = "app_user",
+                entityId = owner.id,
+                summary = "Enabled App lock with 6-digit PIN",
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+        return true to "App lock turned on"
+    }
+
+    suspend fun createOwnerPinAndEnableLock(
+        newPin: String,
+        enableBiometric: Boolean
+    ): Pair<Boolean, String> {
+        if (newPin.length != 6 || !newPin.all(Char::isDigit)) {
+            return false to "PIN must be 6 digits"
+        }
+        val companyId = _appPrefs.value.activeCompanyId.ifBlank {
+            coreDao.getCompaniesNow().firstOrNull()?.id.orEmpty()
+        }
+        if (companyId.isBlank()) return false to "No active firm found"
+        val now = System.currentTimeMillis()
+        val users = coreDao.getUsersNow(companyId)
+        val owner = users.firstOrNull { !it.isDeleted && it.id == _appPrefs.value.activeUserId }
+            ?: users.firstOrNull { !it.isDeleted && it.role == AppRole.OWNER.name }
+            ?: users.firstOrNull { !it.isDeleted }
+            ?: return false to "No owner user found"
+        val salted = PinHasher.hashPin(newPin)
+        coreDao.upsertUser(
+            owner.copy(
+                pinHash = salted.hashHex,
+                pinSalt = salted.saltHex,
+                updatedAt = now
+            )
+        )
+        updatePreferences {
+            it.copy(
+                appLockEnabled = true,
+                appLockTipDismissed = true,
+                biometricEnabled = enableBiometric
+            )
+        }
+        coreDao.insertAuditLog(
+            AuditLogEntity(
+                id = UUID.randomUUID().toString(),
+                companyId = companyId,
+                userId = owner.id,
+                userName = owner.fullName,
+                action = "APP_LOCK_ENABLED",
+                entityType = "app_user",
+                entityId = owner.id,
+                summary = "Enabled App lock with 6-digit PIN",
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+        return true to "App lock turned on"
     }
 
     suspend fun addLocalUser(fullName: String, role: AppRole, pin: String): AppUserEntity? {

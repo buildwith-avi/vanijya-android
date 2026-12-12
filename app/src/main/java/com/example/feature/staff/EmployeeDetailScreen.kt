@@ -77,6 +77,8 @@ import com.example.core.designsystem.EmptyState
 import com.example.core.designsystem.GlassCard
 import com.example.core.designsystem.GlassSubScreen
 import com.example.core.designsystem.SegmentedTabs
+import com.example.core.designsystem.EqualSegmentedTabs
+import com.example.core.designsystem.EqualSegmentedTabs
 import com.example.core.designsystem.StatusChip
 import com.example.core.model.AttendanceCalculator
 import com.example.core.model.Money
@@ -132,13 +134,15 @@ fun EmployeeDetailScreen(
     payslips: List<PayslipEntity> = emptyList(),
     advanceLoans: List<AdvanceLoanEntity> = emptyList(),
     advanceRecoveries: List<AdvanceRecoveryEntity> = emptyList(),
-    pdfPrintSettings: PdfPrintSettings = PdfPrintSettings()
+    pdfPrintSettings: PdfPrintSettings = PdfPrintSettings(),
+    onClearAllowancesAndDeductions: ((SalaryStructureEntity) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val glass = LocalVanijyaGlass.current
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var overflowOpen by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var pendingClearStructure by remember { mutableStateOf<SalaryStructureEntity?>(null) }
 
     val nowCal = remember { Calendar.getInstance() }
     var calYear by rememberSaveable { mutableIntStateOf(nowCal.get(Calendar.YEAR)) }
@@ -307,10 +311,11 @@ fun EmployeeDetailScreen(
 
             // 5 Tabs: Overview, Attendance, Salary, Advances, Documents
             item {
-                SegmentedTabs(
+                EqualSegmentedTabs(
                     tabs = listOf("Overview", "Attendance", "Salary", "Advances", "Documents"),
                     selectedIndex = selectedTab,
-                    onTabSelected = { selectedTab = it }
+                    onTabSelected = { selectedTab = it },
+                    testTagPrefix = "employee_detail_tab"
                 )
             }
 
@@ -507,28 +512,55 @@ fun EmployeeDetailScreen(
                     } else {
                         val allows = SalaryStructureCalculator.parseLines(activeStruct.allowancesJson)
                         val deducts = SalaryStructureCalculator.parseLines(activeStruct.deductionsJson)
+                        val nonZeroAllows = allows.mapNotNull { line ->
+                            val amt = SalaryStructureCalculator.computeLinePaise(line, activeStruct.basicPayPaise)
+                            if (amt > 0L) line to amt else null
+                        }
+                        val nonZeroDeducts = deducts.mapNotNull { line ->
+                            val amt = SalaryStructureCalculator.computeLinePaise(line, activeStruct.basicPayPaise)
+                            if (amt > 0L) line to amt else null
+                        }
+                        val baseSalaryLabel = when (activeStruct.salaryType) {
+                            Step6AConstants.SALARY_DAILY -> "Daily wage"
+                            Step6AConstants.SALARY_HOURLY -> "Hourly rate"
+                            Step6AConstants.SALARY_PIECE_RATE -> "Rate per piece"
+                            else -> "Monthly salary"
+                        }
                         item {
                             GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp, accentTint = EmeraldPrimary, contentPadding = PaddingValues(14.dp)) {
-                                Text("Active Salary Structure", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                                Text("Active Salary", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
                                 Text(
                                     text = "Effective from ${Step6AConstants.formatDateKey(Step6AConstants.toDateKey(activeStruct.effectiveFromMs))} • ${Step6AConstants.salaryTypeLabel(activeStruct.salaryType)}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Spacer(modifier = Modifier.height(10.dp))
-                                AmountKeyValue("Basic Pay", activeStruct.basicPayPaise, hideAmounts, decimals)
-                                allows.forEach { line ->
-                                    val amt = SalaryStructureCalculator.computeLinePaise(line, activeStruct.basicPayPaise)
-                                    if (amt > 0L) AmountKeyValue("Allowance: ${line.name}", amt, hideAmounts, decimals)
+                                AmountKeyValue(baseSalaryLabel, activeStruct.basicPayPaise, hideAmounts, decimals, bold = nonZeroAllows.isEmpty() && nonZeroDeducts.isEmpty())
+                                if (nonZeroAllows.isNotEmpty()) {
+                                    nonZeroAllows.forEach { (line, amt) ->
+                                        AmountKeyValue("Allowance: ${line.name}", amt, hideAmounts, decimals)
+                                    }
+                                    HorizontalDivider(color = glass.subtleDivider, modifier = Modifier.padding(vertical = 6.dp))
+                                    AmountKeyValue("Gross Pay", activeStruct.grossPayPaise, hideAmounts, decimals, bold = true)
                                 }
-                                HorizontalDivider(color = glass.subtleDivider, modifier = Modifier.padding(vertical = 6.dp))
-                                AmountKeyValue("Gross Pay", activeStruct.grossPayPaise, hideAmounts, decimals, bold = true)
-                                deducts.forEach { line ->
-                                    val amt = SalaryStructureCalculator.computeLinePaise(line, activeStruct.basicPayPaise)
-                                    if (amt > 0L) AmountKeyValue("Deduction: ${line.name}", amt, hideAmounts, decimals, isDeduction = true)
+                                if (nonZeroDeducts.isNotEmpty()) {
+                                    nonZeroDeducts.forEach { (line, amt) ->
+                                        AmountKeyValue("Deduction: ${line.name}", amt, hideAmounts, decimals, isDeduction = true)
+                                    }
+                                    HorizontalDivider(color = glass.subtleDivider, modifier = Modifier.padding(vertical = 6.dp))
+                                    AmountKeyValue("Net Pay", activeStruct.netPayPaise, hideAmounts, decimals, bold = true)
                                 }
-                                HorizontalDivider(color = glass.subtleDivider, modifier = Modifier.padding(vertical = 6.dp))
-                                AmountKeyValue("Net Pay", activeStruct.netPayPaise, hideAmounts, decimals, bold = true)
+                                if ((allows.isNotEmpty() || deducts.isNotEmpty()) && onClearAllowancesAndDeductions != null) {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    OutlinedButton(
+                                        onClick = { pendingClearStructure = activeStruct },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("employee_clear_allowances_deductions_btn")
+                                    ) {
+                                        Text("Clear allowances and deductions", color = CoralError)
+                                    }
+                                }
                             }
                         }
                         item {
@@ -539,6 +571,13 @@ fun EmployeeDetailScreen(
                             )
                         }
                         items(empStructures, key = { it.id }) { st ->
+                            val stAllows = SalaryStructureCalculator.parseLines(st.allowancesJson)
+                            val stDeducts = SalaryStructureCalculator.parseLines(st.deductionsJson)
+                            val summaryNote = when {
+                                st.notes.isNotBlank() -> st.notes
+                                stAllows.isEmpty() && stDeducts.isEmpty() -> "Simple salary"
+                                else -> "Revision"
+                            }
                             GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 18.dp, contentPadding = PaddingValues(12.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -551,7 +590,7 @@ fun EmployeeDetailScreen(
                                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                                         )
                                         Text(
-                                            text = "${Step6AConstants.salaryTypeLabel(st.salaryType)} • ${st.notes.ifBlank { "Revision" }}",
+                                            text = "${Step6AConstants.salaryTypeLabel(st.salaryType)} • $summaryNote",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -845,6 +884,54 @@ fun EmployeeDetailScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    pendingClearStructure?.let { st ->
+        AlertDialog(
+            onDismissRequest = { pendingClearStructure = null },
+            title = { Text("Clear allowances and deductions?") },
+            text = {
+                Text("Remove all saved allowances and deductions for ${employee.fullName} and pay only their base salary going forward?")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingClearStructure = null
+                        onClearAllowancesAndDeductions?.invoke(st)
+                    },
+                    modifier = Modifier.testTag("employee_clear_allowances_confirm_btn")
+                ) {
+                    Text("Clear", color = CoralError, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingClearStructure = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    pendingClearStructure?.let { st ->
+        AlertDialog(
+            onDismissRequest = { pendingClearStructure = null },
+            title = { Text("Clear allowances and deductions?") },
+            text = {
+                Text("Remove all saved allowances and deductions for ${employee.fullName} and pay only their base salary going forward?")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingClearStructure = null
+                        onClearAllowancesAndDeductions?.invoke(st)
+                    },
+                    modifier = Modifier.testTag("employee_clear_allowances_confirm_btn")
+                ) {
+                    Text("Clear", color = CoralError, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingClearStructure = null }) { Text("Cancel") }
             }
         )
     }

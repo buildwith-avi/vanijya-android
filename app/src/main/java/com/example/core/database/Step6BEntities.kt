@@ -51,7 +51,7 @@ data class PayrollSettingEntity(
     @ColumnInfo(name = "payday_of_month")
     val paydayOfMonth: Int = 5, // Day of month after which unpaid payroll triggers a bell/local alert
     @ColumnInfo(name = "pf_enabled")
-    val pfEnabled: Boolean = true,
+    val pfEnabled: Boolean = false,
     @ColumnInfo(name = "pf_employee_bps")
     val pfEmployeeBps: Int = 1_200, // 12.00%
     @ColumnInfo(name = "pf_employer_bps")
@@ -59,7 +59,7 @@ data class PayrollSettingEntity(
     @ColumnInfo(name = "pf_wage_ceiling_paise")
     val pfWageCeilingPaise: Long = 1_500_000L, // Rs 15,000
     @ColumnInfo(name = "esi_enabled")
-    val esiEnabled: Boolean = true,
+    val esiEnabled: Boolean = false,
     @ColumnInfo(name = "esi_employee_bps")
     val esiEmployeeBps: Int = 75, // 0.75%
     @ColumnInfo(name = "esi_employer_bps")
@@ -67,7 +67,7 @@ data class PayrollSettingEntity(
     @ColumnInfo(name = "esi_gross_ceiling_paise")
     val esiGrossCeilingPaise: Long = 2_100_000L, // Rs 21,000
     @ColumnInfo(name = "pt_enabled")
-    val ptEnabled: Boolean = true,
+    val ptEnabled: Boolean = false,
     @ColumnInfo(name = "pt_slabs_json")
     val ptSlabsJson: String = "[{\"minGrossPaise\":0,\"maxGrossPaise\":750000,\"taxPaise\":0},{\"minGrossPaise\":750001,\"maxGrossPaise\":1000000,\"taxPaise\":17500},{\"minGrossPaise\":1000001,\"maxGrossPaise\":99999999999,\"taxPaise\":20000}]",
     @ColumnInfo(name = "notes")

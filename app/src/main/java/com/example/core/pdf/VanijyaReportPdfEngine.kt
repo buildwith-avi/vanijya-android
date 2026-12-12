@@ -161,7 +161,11 @@ object VanijyaReportPdfEngine {
         )
 
         val logoBitmap: Bitmap? = if (printSettings.showLogo) {
-            ClassicGstInvoicePdfGenerator.loadLocalBitmapSafe(context, company?.logoUri.orEmpty(), maxDimPx = 160)
+            ClassicGstInvoicePdfGenerator.loadLocalBitmapSafe(context, company?.logoUri.orEmpty(), maxDimPx = 320)
+        } else null
+        val showReportSignature = printSettings.shouldShowSignatureForReport(spec.reportId)
+        val signatureBitmap: Bitmap? = if (showReportSignature) {
+            ClassicGstInvoicePdfGenerator.loadLocalBitmapSafe(context, company?.signatureUri.orEmpty(), maxDimPx = 440)
         } else null
 
         try {
@@ -173,7 +177,8 @@ object VanijyaReportPdfEngine {
                 reportTitle = spec.title,
                 periodLabel = spec.periodLabel,
                 filtersApplied = spec.filtersApplied,
-                generatedAtMs = spec.generatedAtMs
+                generatedAtMs = spec.generatedAtMs,
+                logoSize = printSettings.logoSize
             )
 
             // 3. Summary Strip (3 or 4 KPI boxes)
@@ -229,6 +234,16 @@ object VanijyaReportPdfEngine {
                 }
             }
 
+            // Optional bottom-right authorised signatory block on last page when enabled for this report group
+            if (showReportSignature) {
+                drawReportAuthorisedSignature(
+                    builder = builder,
+                    company = company,
+                    signatureBitmap = signatureBitmap,
+                    labels = PdfLabels(printSettings.labelLanguage)
+                )
+            }
+
             val cleanName = VanijyaPdfPrintAndShareHelper.buildInvoicePdfFileName(
                 spec.fileNameBase,
                 spec.periodLabel.take(24)
@@ -239,6 +254,42 @@ object VanijyaReportPdfEngine {
             return result.copy(generationTimeMs = totalMs)
         } finally {
             logoBitmap?.takeIf { !it.isRecycled }?.recycle()
+            signatureBitmap?.takeIf { !it.isRecycled }?.recycle()
+        }
+    }
+
+    internal fun drawReportAuthorisedSignature(
+        builder: VanijyaPdfDocumentBuilder,
+        company: CompanyEntity?,
+        signatureBitmap: Bitmap?,
+        labels: PdfLabels
+    ) {
+        val firmName = company?.businessName?.ifBlank { "Vanijya Business" } ?: "Vanijya Business"
+        val sigH = ClassicGstInvoicePdfGenerator.computeAuthorisedSignatoryBlockHeight(
+            company = company,
+            compact = false,
+            showSignature = true
+        )
+        val sigBoxW = (builder.contentWidth * 0.42f).coerceIn(170f, 240f)
+        builder.drawBorderedSection(
+            heightPt = sigH,
+            drawBoxBorder = false,
+            drawBottomRuleOnly = false,
+            addGapAfter = false
+        ) { topY, leftX, widthPt, _ ->
+            ClassicGstInvoicePdfGenerator.drawAuthorisedSignatoryColumn(
+                builder = builder,
+                company = company,
+                firmName = firmName,
+                signatureBitmap = signatureBitmap,
+                showSignature = true,
+                authorisedLabel = labels.authorisedSignatory,
+                x = leftX + widthPt - sigBoxW,
+                topY = topY,
+                width = sigBoxW,
+                height = sigH,
+                compact = false
+            )
         }
     }
 
@@ -249,20 +300,22 @@ object VanijyaReportPdfEngine {
         reportTitle: String,
         periodLabel: String,
         filtersApplied: String,
-        generatedAtMs: Long
+        generatedAtMs: Long,
+        logoSize: PdfLogoSize = PdfLogoSize.MEDIUM
     ) {
         val firmName = company?.businessName?.ifBlank { "Vanijya Business" } ?: "Vanijya Business"
         val gstin = company?.gstin?.takeIf { it.isNotBlank() }?.let { "GSTIN: $it" } ?: "GSTIN: Unregistered"
         val stateStr = company?.stateName?.takeIf { it.isNotBlank() }?.let { "  •  $it" } ?: ""
         val addrLine = company?.address?.takeIf { it.isNotBlank() }?.take(85) ?: ""
-        val leftOffset = if (logoBitmap != null) 44f else 0f
+        val logoBoxPt = if (logoBitmap != null) logoSize.reportPt else 0f
+        val leftOffset = if (logoBitmap != null) logoBoxPt + 8f else 0f
 
         val leftW = builder.contentWidth * 0.56f - leftOffset - 12f
         val rightW = builder.contentWidth * 0.42f - 8f
         val firmH = builder.measureTextHeight(firmName, leftW, 13.5f, bold = true)
         val titleH = builder.measureTextHeight(reportTitle.uppercase(), rightW, 14.5f, bold = true)
         val subLinesH = 11f + if (addrLine.isNotBlank()) 10f else 0f
-        val headerBandH = max(max(firmH + subLinesH + 14f, titleH + 20f), if (logoBitmap != null) 48f else 44f)
+        val headerBandH = max(max(firmH + subLinesH + 14f, titleH + 20f), if (logoBitmap != null) logoBoxPt + 14f else 44f)
 
         val headerFill = if (builder.blackAndWhite) null else tintColor(builder.effectiveAccentColor, 0.06f)
         builder.drawBorderedSection(
@@ -285,8 +338,10 @@ object VanijyaReportPdfEngine {
                 }
                 canvas.drawLine(leftX, topY + h, leftX + widthPt, topY + h, linePaint)
                 if (logoBitmap != null && !logoBitmap.isRecycled) {
-                    val dst = RectF(leftX + 6f, topY + 8f, leftX + 40f, topY + 42f)
-                    canvas.drawBitmap(logoBitmap, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
+                    val logoTop = topY + (h - logoBoxPt) / 2f + 1f
+                    val box = RectF(leftX + 6f, logoTop, leftX + 6f + logoBoxPt, logoTop + logoBoxPt)
+                    val dst = CompanyMediaProcessor.fitBitmapRect(logoBitmap.width, logoBitmap.height, box)
+                    canvas.drawBitmap(logoBitmap, null, dst, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
                 }
             }
 

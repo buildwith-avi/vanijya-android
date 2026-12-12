@@ -48,6 +48,7 @@ import com.example.core.database.ExpenseEntity
 import com.example.core.database.TxnEntity
 import com.example.core.designsystem.AmountText
 import com.example.core.designsystem.GlassCard
+import com.example.core.designsystem.GlassCardFlat
 import com.example.core.designsystem.GlassSheet
 import com.example.core.designsystem.StatusChip
 import com.example.core.designsystem.VanijyaButton
@@ -1007,7 +1008,7 @@ fun StatementDrillDownSheet(
         subtitle = note.ifBlank { "${matchedTxns.size + matchedExps.size} underlying source record(s)" }
     ) {
         if (matchedTxns.isEmpty() && matchedExps.isEmpty()) {
-            GlassCard(
+            GlassCardFlat(
                 modifier = Modifier.fillMaxWidth(),
                 cornerRadius = 16.dp,
                 contentPadding = PaddingValues(14.dp)

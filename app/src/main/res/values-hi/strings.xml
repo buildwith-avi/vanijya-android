@@ -170,7 +170,7 @@
     <string name="settings_reset_app">ऐप रीसेट करें</string>
     <string name="settings_sec_about">10. ऐप के बारे में</string>
     <string name="settings_works_offline">पूरी तरह ऑफलाइन काम करता है</string>
-    <string name="settings_privacy_note">100% लोकल गोपनीयता गारंटी: वाणिज्य में इंटरनेट अनुमति नहीं है। आपका सारा डेटा SQLCipher 256-bit AES द्वारा आपके फ़ोन में सुरक्षित रहता है।</string>
+    <string name="settings_privacy_note">100% लोकल गोपनीयता गारंटी: वाणिज्य बिना इंटरनेट के पूरी तरह ऑफलाइन काम करता है। आपका सारा व्यापारिक, जीएसटी और वेतन डेटा आपके फ़ोन में एन्क्रिप्ट होकर सुरक्षित रहता है।</string>
 
     <!-- Common Actions, Dialogs, Statuses, PDF & Backup -->
     <string name="action_save">सहेजें</string>

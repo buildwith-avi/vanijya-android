@@ -745,6 +745,7 @@ fun RestoreSummarySheet(
         mutableStateOf(lockedMode ?: VbkRestoreMode.REPLACE_ALL)
     }
     var confirmedReplace by rememberSaveable { mutableStateOf(isFreshInstall) }
+    var typedReplaceConfirm by rememberSaveable { mutableStateOf("") }
     var showPinGate by rememberSaveable { mutableStateOf(false) }
     var pinInput by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf<String?>(null) }
@@ -752,7 +753,12 @@ fun RestoreSummarySheet(
     val needsExplicitReplaceConfirm = selectedMode == VbkRestoreMode.REPLACE_ALL &&
         summary.comparison.hasExistingData && !isFreshInstall
     val needsAuthGate = needsExplicitReplaceConfirm && hasAppLockConfigured
-    val restoreBtnEnabled = if (needsExplicitReplaceConfirm) confirmedReplace else true
+    val needsTypedConfirm = needsExplicitReplaceConfirm && !hasAppLockConfigured
+    val restoreBtnEnabled = when {
+        needsTypedConfirm -> confirmedReplace && typedReplaceConfirm.trim().equals("REPLACE", ignoreCase = true)
+        needsExplicitReplaceConfirm -> confirmedReplace
+        else -> true
+    }
 
     GlassSheet(
         onDismissRequest = onDismiss,
@@ -821,10 +827,10 @@ fun RestoreSummarySheet(
                         StatusChip(status = if (summary.isEncrypted) "Encrypted" else "Verified")
                     }
                     SummaryMetricRow("Backup date", summary.createdAtLocal)
-                    SummaryMetricRow("App & schema", "v${summary.appVersionName} • Schema v${summary.dbSchemaVersion}")
+                    SummaryMetricRow("App version", "v${summary.appVersionName}")
                     if (summary.willMigrateSchema) {
                         Text(
-                            text = "Older schema detected — will migrate forward automatically before swap.",
+                            text = "Older backup format detected — will update automatically before restoring.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -927,6 +933,18 @@ fun RestoreSummarySheet(
                         text = "I understand this will replace all current data (an automatic safety snapshot will be saved first).",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                if (needsTypedConfirm) {
+                    OutlinedTextField(
+                        value = typedReplaceConfirm,
+                        onValueChange = { typedReplaceConfirm = it },
+                        label = { Text("Type REPLACE to confirm") },
+                        singleLine = true,
+                        colors = vanijyaTextFieldColors(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("restore_replace_typed_confirm_input")
                     )
                 }
             }
@@ -1069,7 +1087,12 @@ fun RestoreSuccessAndPinSheet(
                         createNewPin && enableBiometric,
                         deleteSafety
                     )
-                }
+                },
+                secondaryLabel = if (result.mode == VbkRestoreMode.REPLACE_ALL) "Skip for now" else null,
+                secondaryTestTag = if (result.mode == VbkRestoreMode.REPLACE_ALL) "restore_skip_pin_btn" else null,
+                onSecondaryClick = if (result.mode == VbkRestoreMode.REPLACE_ALL) {
+                    { onFinish(null, false, deleteSafety) }
+                } else null
             )
         }
     ) {
@@ -1094,7 +1117,9 @@ fun RestoreSuccessAndPinSheet(
             }
             SummaryMetricRow("Documents", "${result.areaCounts.documents}")
             SummaryMetricRow("Parties & Items", "${result.areaCounts.parties} parties • ${result.areaCounts.items} items")
-            SummaryMetricRow("Schema migrated", "v${result.validationReport.migratedFromVersion} → v${result.validationReport.migratedToVersion}")
+            if (result.validationReport.migratedFromVersion != result.validationReport.migratedToVersion) {
+                SummaryMetricRow("Data format", "Updated to latest version")
+            }
 
             if (result.safetySnapshotPath.isNotBlank()) {
                 Row(
@@ -1182,7 +1207,7 @@ fun RestoreSuccessAndPinSheet(
 }
 
 @Composable
-private fun SheetBottomActionBar(
+internal fun SheetBottomActionBar(
     primaryLabel: String,
     primaryIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     primaryEnabled: Boolean = true,
@@ -1192,30 +1217,28 @@ private fun SheetBottomActionBar(
     secondaryTestTag: String? = null,
     onSecondaryClick: (() -> Unit)? = null
 ) {
-    BottomActionBar {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (!secondaryLabel.isNullOrBlank() && onSecondaryClick != null) {
-                VanijyaButton(
-                    text = secondaryLabel,
-                    isOutlined = true,
-                    onClick = onSecondaryClick,
-                    modifier = Modifier.weight(1f),
-                    testTag = secondaryTestTag ?: "sheet_secondary_btn"
-                )
-            }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (!secondaryLabel.isNullOrBlank() && onSecondaryClick != null) {
             VanijyaButton(
-                text = primaryLabel,
-                icon = primaryIcon,
-                enabled = primaryEnabled,
-                onClick = onPrimaryClick,
+                text = secondaryLabel,
+                isOutlined = true,
+                onClick = onSecondaryClick,
                 modifier = Modifier.weight(1f),
-                testTag = primaryTestTag
+                testTag = secondaryTestTag ?: "sheet_secondary_btn"
             )
         }
+        VanijyaButton(
+            text = primaryLabel,
+            icon = primaryIcon,
+            enabled = primaryEnabled,
+            onClick = onPrimaryClick,
+            modifier = Modifier.weight(1f),
+            testTag = primaryTestTag
+        )
     }
 }
 

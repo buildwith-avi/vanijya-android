@@ -46,6 +46,7 @@ import com.example.core.database.PayrollSettingEntity
 import com.example.core.database.RoundingModeOption
 import com.example.core.designsystem.AmountText
 import com.example.core.designsystem.GlassCard
+import com.example.core.designsystem.GlassCardFlat
 import com.example.core.designsystem.GlassSheet
 import com.example.core.designsystem.StatusChip
 import com.example.core.designsystem.vanijyaFilterChipColors
@@ -209,7 +210,7 @@ fun PayrollLineEditSheet(
         }
     ) {
         // Live Net Pay Preview Card
-        GlassCard(
+        GlassCardFlat(
             modifier = Modifier.fillMaxWidth(),
             cornerRadius = 18.dp,
             accentTint = EmeraldPrimary,
@@ -439,7 +440,7 @@ fun PayrollLineEditSheet(
         val deductions = remember(previewLine.deductionsBreakdownJson) {
             PayrollEngine.parseBreakdownJson(previewLine.deductionsBreakdownJson)
         }
-        GlassCard(
+        GlassCardFlat(
             modifier = Modifier.fillMaxWidth(),
             cornerRadius = 18.dp,
             contentPadding = PaddingValues(12.dp)
@@ -488,7 +489,7 @@ fun PayrollLineEditSheet(
             Text("Salary Payments", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
             Spacer(modifier = Modifier.height(6.dp))
             paymentsForLine.forEach { pay ->
-                GlassCard(
+                GlassCardFlat(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 8.dp),
@@ -657,7 +658,7 @@ fun MarkSalaryPaidSheet(
             )
             Spacer(modifier = Modifier.height(10.dp))
         } else {
-            GlassCard(
+            GlassCardFlat(
                 modifier = Modifier.fillMaxWidth(),
                 cornerRadius = 16.dp,
                 accentTint = EmeraldPrimary,

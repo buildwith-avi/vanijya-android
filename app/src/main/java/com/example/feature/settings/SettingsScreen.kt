@@ -152,7 +152,8 @@ data class SettingsReconciliationProps(
     val step7B1Props: Step7B1SettingsProps = Step7B1SettingsProps(),
     val step7B2Props: Step7B2SettingsProps = Step7B2SettingsProps(),
     val step8AProps: SettingsBackupRestoreProps = SettingsBackupRestoreProps(),
-    val step9BProps: SettingsStep9BProps = SettingsStep9BProps()
+    val step9BProps: SettingsStep9BProps = SettingsStep9BProps(),
+    val firmManagementProps: FirmManagementProps = FirmManagementProps()
 )
 
 data class SettingsStep9BProps(
@@ -189,6 +190,8 @@ fun SettingsScreen(
     onChangePin: (String, String, (Boolean, String) -> Unit) -> Unit,
     onUpdateBiometricEnabled: (Boolean) -> Unit,
     onUpdateAutoLock: (AutoLockTimeout) -> Unit,
+    onSetAppLockEnabled: (Boolean) -> Unit = {},
+    onCreatePinAndEnableAppLock: (String, Boolean, (Boolean, String) -> Unit) -> Unit = { _, _, cb -> cb(true, "App lock turned on") },
     onUpdateHideAmounts: (Boolean) -> Unit,
     onUpdateBlockScreenshots: (Boolean) -> Unit,
     onUpdateHideWidgetsOnLock: (Boolean) -> Unit = {},
@@ -301,6 +304,8 @@ fun SettingsScreen(
                         onChangePin = onChangePin,
                         onUpdateBiometricEnabled = onUpdateBiometricEnabled,
                         onUpdateAutoLock = onUpdateAutoLock,
+                        onSetAppLockEnabled = onSetAppLockEnabled,
+                        onCreatePinAndEnableAppLock = onCreatePinAndEnableAppLock,
                         onUpdateHideAmounts = onUpdateHideAmounts,
                         onUpdateBlockScreenshots = onUpdateBlockScreenshots,
                         onUpdateHideWidgetsOnLock = onUpdateHideWidgetsOnLock,
@@ -367,6 +372,8 @@ fun SettingsScreen(
                     onChangePin = onChangePin,
                     onUpdateBiometricEnabled = onUpdateBiometricEnabled,
                     onUpdateAutoLock = onUpdateAutoLock,
+                    onSetAppLockEnabled = onSetAppLockEnabled,
+                    onCreatePinAndEnableAppLock = onCreatePinAndEnableAppLock,
                     onUpdateHideAmounts = onUpdateHideAmounts,
                     onUpdateBlockScreenshots = onUpdateBlockScreenshots,
                     onUpdateHideWidgetsOnLock = onUpdateHideWidgetsOnLock,
@@ -771,7 +778,7 @@ private fun SettingsMainListPane(
                 SettingsGroupCard(sectionTitle = "Security") {
                     SettingsRow(
                         title = "App lock",
-                        summary = "Auto-lock: ${prefs.autoLockTimeout.label}",
+                        summary = if (prefs.appLockEnabled) "On • Auto-lock: ${prefs.autoLockTimeout.label}" else "Off",
                         icon = Icons.Default.Lock,
                         highlighted = selectedDestination == SettingsDestination.APP_LOCK,
                         testTag = "settings_nav_app_lock",
@@ -980,6 +987,8 @@ private fun SettingsDetailRouter(
     onChangePin: (String, String, (Boolean, String) -> Unit) -> Unit,
     onUpdateBiometricEnabled: (Boolean) -> Unit,
     onUpdateAutoLock: (AutoLockTimeout) -> Unit,
+    onSetAppLockEnabled: (Boolean) -> Unit = {},
+    onCreatePinAndEnableAppLock: (String, Boolean, (Boolean, String) -> Unit) -> Unit = { _, _, cb -> cb(true, "App lock turned on") },
     onUpdateHideAmounts: (Boolean) -> Unit,
     onUpdateBlockScreenshots: (Boolean) -> Unit,
     onUpdateHideWidgetsOnLock: (Boolean) -> Unit = {},
@@ -1080,7 +1089,16 @@ private fun SettingsDetailRouter(
                 onBack = onBack,
                 onSwitchCompany = onSwitchCompany,
                 onCreateAdditionalCompany = onCreateAdditionalCompany,
-                onRestoreNewBusinessFromBackup = reconciliationProps.step8AProps.onPickRestoreUriForNewBusiness
+                onRestoreNewBusinessFromBackup = reconciliationProps.step8AProps.onPickRestoreUriForNewBusiness,
+                onEditFirm = { firm ->
+                    if (firm.id != activeCompany?.id) onSwitchCompany(firm)
+                    onNavigate(SettingsDestination.BUSINESS_PROFILE)
+                },
+                firmManagementProps = reconciliationProps.firmManagementProps.copy(
+                    activeRole = prefs.activeUserRole,
+                    biometricEnabled = prefs.biometricEnabled,
+                    onVerifyPin = onVerifyPin
+                )
             )
 
             SettingsDestination.INVOICE_PRINT_HUB -> InvoiceAndPrintHubSubScreen(
@@ -1258,10 +1276,14 @@ private fun SettingsDetailRouter(
 
             SettingsDestination.APP_LOCK -> AppLockSubScreen(
                 prefs = prefs,
+                hasStoredPin = users.any { !it.isDeleted && it.isActive && it.pinHash.isNotBlank() && it.pinSalt.isNotBlank() },
                 showBackButton = showBackButton,
                 listState = subListState,
                 highlightedKey = highlightedKey,
                 onBack = onBack,
+                onVerifyPin = onVerifyPin,
+                onSetAppLockEnabled = onSetAppLockEnabled,
+                onCreatePinAndEnableAppLock = onCreatePinAndEnableAppLock,
                 onChangePin = onChangePin,
                 onUpdateBiometricEnabled = onUpdateBiometricEnabled,
                 onUpdateAutoLock = onUpdateAutoLock

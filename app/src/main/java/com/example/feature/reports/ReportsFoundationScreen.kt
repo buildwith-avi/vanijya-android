@@ -80,6 +80,8 @@ import com.example.core.designsystem.FilterSpec
 import com.example.core.designsystem.GlassCard
 import com.example.core.designsystem.LocalVanijyaSnackbar
 import com.example.core.designsystem.SectionHeader
+import com.example.core.designsystem.ToolGrid
+import com.example.core.designsystem.ToolGridItem
 import com.example.core.designsystem.VanijyaButton
 import com.example.core.designsystem.VanijyaSnackbarHost
 import com.example.core.designsystem.VanijyaSnackbarType
@@ -394,64 +396,67 @@ fun ReportsFoundationScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
         val navBottomPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("reports_hub_screen"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 140.dp + navBottomPad),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Header + Financial Year Switcher
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (onBack != null) {
-                        IconButton(
-                            onClick = onBack,
-                            modifier = Modifier
-                                .padding(end = 8.dp)
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(glass.pillFill)
-                                .border(1.dp, glass.borderGradientStart, CircleShape)
-                                .testTag("reports_back_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Reports",
-                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "${allReports.size} offline reports • $selectedFyCode",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Pinned Header + Financial Year Switcher (stays visible even after scrolling down the catalogue)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (onBack != null) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .padding(end = 8.dp)
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(glass.pillFill)
+                            .border(1.dp, glass.borderGradientStart, CircleShape)
+                            .testTag("reports_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
-                    FilterDropdownChip(
-                        spec = FilterSpec(
-                            key = "fy_switcher",
-                            label = "FY",
-                            options = availableFys.map { FilterOption(it, it) },
-                            selectedIds = setOf(selectedFyCode),
-                            defaultOptionId = defaultFyCode,
-                            testTag = "reports_fy_switcher"
-                        ),
-                        onSelectionChange = { ids -> ids.firstOrNull()?.let { selectedFyCode = it } }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Reports",
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "${allReports.size} offline reports • $selectedFyCode",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+                FilterDropdownChip(
+                    spec = FilterSpec(
+                        key = "fy_switcher",
+                        label = "FY",
+                        options = availableFys.map { FilterOption(it, it) },
+                        selectedIds = setOf(selectedFyCode),
+                        defaultOptionId = defaultFyCode,
+                        testTag = "reports_fy_switcher"
+                    ),
+                    onSelectionChange = { ids -> ids.firstOrNull()?.let { selectedFyCode = it } }
+                )
             }
+
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .testTag("reports_hub_screen"),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 40.dp + navBottomPad),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
 
             // Search + Compact Category Dropdown Filter
             item {
@@ -491,8 +496,31 @@ fun ReportsFoundationScreen(
                 )
             }
 
-            // Local Business Insights Card (zero network)
+            // Report Group Tiles (4-column equal ToolGrid)
             if (searchQuery.isBlank() && selectedCategory == "All") {
+                item(key = "reports_group_tiles") {
+                    val groupTiles = remember(allReports) {
+                        ReportPdfCatalogHelper.categories
+                            .filter { it != "All" }
+                            .mapNotNull { cat ->
+                                val rep = allReports.firstOrNull { it.category == cat } ?: return@mapNotNull null
+                                ToolGridItem(
+                                    label = cat,
+                                    icon = rep.icon,
+                                    tint = rep.accent,
+                                    onClick = { selectedCategory = cat },
+                                    testTag = "reports_group_tile_${cat.lowercase().replace(" ", "_")}"
+                                )
+                            }
+                    }
+                    ToolGrid(
+                        columns = 4,
+                        items = groupTiles,
+                        testTag = "reports_groups_tool_grid"
+                    )
+                }
+
+                // Local Business Insights Card (zero network)
                 item(key = "business_insights_top") {
                     BusinessInsightsCard(
                         insights = businessInsights,
@@ -728,6 +756,7 @@ fun ReportsFoundationScreen(
                 }
             }
         }
+        }
 
         // ====================================================================
         // COMMON REPORT DETAIL SCREEN (Filters + Summary + Chart + Table + Overflow Export Menu + BottomActionBar)
@@ -757,117 +786,122 @@ fun ReportsFoundationScreen(
             ) {
                 // Top Bar with Back, Title/Period, Star, and Overflow Export Menu (PDF, Excel, CSV, Print, Share)
                 Surface(
-                    color = glass.cardFillElevated,
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(
-                            onClick = { activeReportId = null },
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
                             modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .testTag("report_detail_back_btn")
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back to Reports",
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f).padding(horizontal = 6.dp)) {
-                            Text(
-                                text = rep.title,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${rep.category} • ${liveSpec.periodLabel}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        IconButton(
-                            onClick = { callbacks.onToggleFavourite(rep.id) },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("report_detail_star_btn")
-                        ) {
-                            Icon(
-                                imageVector = if (starred) Icons.Default.Star else Icons.Outlined.StarBorder,
-                                contentDescription = if (starred) "Unstar report" else "Star report",
-                                tint = if (starred) GoldPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Box {
                             IconButton(
-                                onClick = { showOverflowMenu = true },
+                                onClick = { activeReportId = null },
                                 modifier = Modifier
                                     .size(48.dp)
-                                    .testTag("report_detail_overflow_btn")
+                                    .clip(CircleShape)
+                                    .testTag("report_detail_back_btn")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.MoreVert,
-                                    contentDescription = "Export and Share Options",
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Back to Reports",
                                     tint = MaterialTheme.colorScheme.onSurface
                                 )
                             }
-                            DropdownMenu(
-                                expanded = showOverflowMenu,
-                                onDismissRequest = { showOverflowMenu = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("Export PDF") },
-                                    leadingIcon = { Icon(Icons.Default.PictureAsPdf, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        openReportPdfPreview(rep, activeDatePreset, pdfPrintSettings.accentColor, pdfPrintSettings.blackAndWhitePrint)
-                                    }
+                            Column(modifier = Modifier.weight(1f).padding(horizontal = 6.dp)) {
+                                Text(
+                                    text = rep.title,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                if (rep.id != "payslip_sheet") {
+                                Text(
+                                    text = "${rep.category} • ${liveSpec.periodLabel}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = { callbacks.onToggleFavourite(rep.id) },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("report_detail_star_btn")
+                            ) {
+                                Icon(
+                                    imageVector = if (starred) Icons.Default.Star else Icons.Outlined.StarBorder,
+                                    contentDescription = if (starred) "Unstar report" else "Star report",
+                                    tint = if (starred) GoldPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Box {
+                                IconButton(
+                                    onClick = { showOverflowMenu = true },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("report_detail_overflow_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.MoreVert,
+                                        contentDescription = "Export and Share Options",
+                                        tint = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showOverflowMenu,
+                                    onDismissRequest = { showOverflowMenu = false }
+                                ) {
                                     DropdownMenuItem(
-                                        text = { Text("Export Excel (.xlsx)") },
-                                        leadingIcon = { Icon(Icons.Default.TableView, contentDescription = null) },
+                                        text = { Text("Export PDF") },
+                                        leadingIcon = { Icon(Icons.Default.PictureAsPdf, contentDescription = null) },
                                         onClick = {
                                             showOverflowMenu = false
-                                            handleExcelExport(rep, activeDatePreset)
+                                            openReportPdfPreview(rep, activeDatePreset, pdfPrintSettings.accentColor, pdfPrintSettings.blackAndWhitePrint)
+                                        }
+                                    )
+                                    if (rep.id != "payslip_sheet") {
+                                        DropdownMenuItem(
+                                            text = { Text("Export Excel (.xlsx)") },
+                                            leadingIcon = { Icon(Icons.Default.TableView, contentDescription = null) },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                handleExcelExport(rep, activeDatePreset)
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Export CSV") },
+                                            leadingIcon = { Icon(Icons.Default.Description, contentDescription = null) },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                handleCsvExport(rep, activeDatePreset)
+                                            }
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text("Print") },
+                                        leadingIcon = { Icon(Icons.Default.Print, contentDescription = null) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            handlePrintPdf(rep, activeDatePreset)
                                         }
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("Export CSV") },
-                                        leadingIcon = { Icon(Icons.Default.Description, contentDescription = null) },
+                                        text = { Text("Share PDF") },
+                                        leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
                                         onClick = {
                                             showOverflowMenu = false
-                                            handleCsvExport(rep, activeDatePreset)
+                                            handleSharePdf(rep, activeDatePreset)
                                         }
                                     )
                                 }
-                                DropdownMenuItem(
-                                    text = { Text("Print") },
-                                    leadingIcon = { Icon(Icons.Default.Print, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        handlePrintPdf(rep, activeDatePreset)
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Share PDF") },
-                                    leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        handleSharePdf(rep, activeDatePreset)
-                                    }
-                                )
                             }
                         }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 }
 

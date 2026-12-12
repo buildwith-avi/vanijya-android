@@ -551,33 +551,31 @@ fun FilingCalendarScreen(
             title = "Record Filing Status",
             subtitle = "${target.returnType} • ${target.periodLabel}",
             bottomBar = {
-                BottomActionBar {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        VanijyaButton(
-                            text = "Save Draft",
-                            isOutlined = true,
-                            onClick = {
-                                val snap = buildSnapshot(target, GstConstants.STATUS_DRAFT, arnInput.trim(), notesInput.trim(), gstr1, gstr3b, cmp08, data.activeCompany?.id.orEmpty())
-                                callbacks.onSaveReturnSnapshot(snap) {
-                                    snackbarController.show("Saved ${target.returnType} snapshot as Draft", VanijyaSnackbarType.INFO)
-                                    filingTarget = null
-                                }
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                        VanijyaButton(
-                            text = "Mark Filed",
-                            icon = Icons.Default.CheckCircle,
-                            onClick = {
-                                val snap = buildSnapshot(target, GstConstants.STATUS_FILED, arnInput.trim(), notesInput.trim(), gstr1, gstr3b, cmp08, data.activeCompany?.id.orEmpty())
-                                callbacks.onSaveReturnSnapshot(snap) {
-                                    snackbarController.show("Marked ${target.returnType} (${target.periodLabel}) Filed", VanijyaSnackbarType.SUCCESS)
-                                    filingTarget = null
-                                }
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    VanijyaButton(
+                        text = "Save Draft",
+                        isOutlined = true,
+                        onClick = {
+                            val snap = buildSnapshot(target, GstConstants.STATUS_DRAFT, arnInput.trim(), notesInput.trim(), gstr1, gstr3b, cmp08, data.activeCompany?.id.orEmpty())
+                            callbacks.onSaveReturnSnapshot(snap) {
+                                snackbarController.show("Saved ${target.returnType} snapshot as Draft", VanijyaSnackbarType.INFO)
+                                filingTarget = null
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    VanijyaButton(
+                        text = "Mark Filed",
+                        icon = Icons.Default.CheckCircle,
+                        onClick = {
+                            val snap = buildSnapshot(target, GstConstants.STATUS_FILED, arnInput.trim(), notesInput.trim(), gstr1, gstr3b, cmp08, data.activeCompany?.id.orEmpty())
+                            callbacks.onSaveReturnSnapshot(snap) {
+                                snackbarController.show("Marked ${target.returnType} (${target.periodLabel}) Filed", VanijyaSnackbarType.SUCCESS)
+                                filingTarget = null
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         ) {

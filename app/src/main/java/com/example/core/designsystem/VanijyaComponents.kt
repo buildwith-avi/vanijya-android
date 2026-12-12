@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
@@ -56,6 +57,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
@@ -68,6 +71,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Warning
@@ -152,8 +156,13 @@ import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.GoldPrimary
 import com.example.ui.theme.IndigoDeep
 import com.example.ui.theme.LocalVanijyaGlass
+import com.example.ui.theme.NavBarAmoledGlassBottom
+import com.example.ui.theme.NavBarAmoledGlassTop
 import com.example.ui.theme.PlusJakartaSansFamily
 import com.example.ui.theme.PurchaseBlue
+import com.example.ui.theme.SectionActionAmberLight
+import com.example.ui.theme.StatusCoralTextLight
+import com.example.ui.theme.StatusEmeraldTextLight
 import com.example.ui.theme.ToPayRed
 import com.example.ui.theme.VioletPrimary
 import kotlin.math.roundToLong
@@ -281,34 +290,49 @@ fun GlassCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    // Safety net: never stack a second glass/translucent layer inside another GlassCard or Sheet.
+    if (LocalInsideGlassContainer.current) {
+        GlassCardFlat(
+            modifier = modifier,
+            cornerRadius = cornerRadius,
+            accentTint = accentTint,
+            contentPadding = contentPadding,
+            onClick = onClick,
+            content = content
+        )
+        return
+    }
+
     val glass = LocalVanijyaGlass.current
     val view = LocalView.current
     val shape = RoundedCornerShape(cornerRadius)
-    val baseFill = if (elevated) glass.cardFillElevated else glass.cardFill
-    val borderStart = accentTint?.copy(alpha = 0.52f) ?: glass.borderGradientStart
-    val borderEnd = accentTint?.copy(alpha = 0.16f) ?: glass.borderGradientEnd
+    val baseFill = when {
+        !glass.isDark -> MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = if (elevated) 0.98f else 0.94f)
+        elevated -> glass.cardFillElevated
+        else -> glass.cardFill
+    }
+    val borderStart = accentTint?.copy(alpha = if (glass.isDark) 0.50f else 0.36f)
+        ?: if (glass.isDark) glass.borderGradientStart else MaterialTheme.colorScheme.outlineVariant
+    val borderEnd = accentTint?.copy(alpha = if (glass.isDark) 0.20f else 0.22f)
+        ?: if (glass.isDark) glass.borderGradientEnd else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
     val onSurfaceColor = MaterialTheme.colorScheme.onSurface
 
-    CompositionLocalProvider(LocalContentColor provides onSurfaceColor) {
+    CompositionLocalProvider(
+        LocalContentColor provides onSurfaceColor,
+        LocalInsideGlassContainer provides true
+    ) {
         Column(
             modifier = modifier
-                .shadow(
-                    elevation = if (glass.isAmoled) 0.dp else 10.dp,
-                    shape = shape,
-                    ambientColor = glass.shadowColor,
-                    spotColor = glass.shadowColor
-                )
                 .clip(shape)
-                .background(
-                    brush = if (accentTint != null) {
-                        Brush.linearGradient(
-                            colors = listOf(
-                                accentTint.copy(alpha = if (glass.isDark) 0.18f else 0.12f),
-                                baseFill
-                            )
+                .background(baseFill, shape)
+                .then(
+                    if (accentTint != null) {
+                        Modifier.background(
+                            color = accentTint.copy(alpha = if (glass.isDark) 0.14f else 0.06f),
+                            shape = shape
                         )
                     } else {
-                        Brush.linearGradient(colors = listOf(baseFill, baseFill))
+                        Modifier
                     }
                 )
                 .border(
@@ -393,8 +417,8 @@ fun vanijyaBottomBarInsets(includeIme: Boolean = true): WindowInsets {
  * phones where the floating glass bottom nav bar is visible, above the bottom nav bar.
  */
 fun Modifier.vanijyaFabInsets(
-    endPadding: Dp = 20.dp,
-    bottomNavClearance: Dp = 96.dp,
+    endPadding: Dp = 16.dp,
+    bottomNavClearance: Dp = 128.dp,
     baseBottomPadding: Dp = 16.dp
 ): Modifier = composed {
     val hasBottomNav = LocalHasBottomNavBar.current
@@ -414,6 +438,19 @@ fun Modifier.vanijyaFabInsets(
 }
 
 /**
+ * Standard bottom list/content padding so empty states, buttons, and last list rows stay
+ * completely visible above the floating bottom navigation bar, raised search button, and system nav bar.
+ */
+@Composable
+fun vanijyaTabListBottomPadding(extraFabSpace: Boolean = false): Dp {
+    val hasBottomNav = LocalHasBottomNavBar.current
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val barClearance = if (hasBottomNav) 136.dp else 28.dp
+    val fabClearance = if (extraFabSpace) 68.dp else 16.dp
+    return barClearance + fabClearance + maxOf(navBottom, 16.dp)
+}
+
+/**
  * Reusable bottom action bar used across PDF Preview, Invoice Builder, Item Form, Party Form,
  * Payroll Run, Employee Form, and modal sheets with pinned action buttons.
  *
@@ -425,69 +462,73 @@ fun Modifier.vanijyaFabInsets(
 @Composable
 fun BottomActionBar(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.98f),
+    shape: Shape = RectangleShape,
+    containerColor: Color = MaterialTheme.colorScheme.surface,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
-    tonalElevation: Dp = 8.dp,
-    shadowElevation: Dp = 12.dp,
-    topPadding: Dp = 8.dp,
+    tonalElevation: Dp = 0.dp,
+    shadowElevation: Dp = 0.dp,
+    topPadding: Dp = 10.dp,
     bottomPadding: Dp = 12.dp,
-    minSystemBottomInset: Dp = 16.dp,
+    minSystemBottomInset: Dp = 0.dp,
     horizontalPadding: Dp = 16.dp,
     showTopBorder: Boolean = true,
     includeImeInsets: Boolean = true,
     testTag: String? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val glass = LocalVanijyaGlass.current
-    val effectiveContainerColor = if (glass.isAmoled) MaterialTheme.colorScheme.surface else containerColor
-    val effectiveBottom = vanijyaEffectiveBottomPadding(
-        includeIme = includeImeInsets,
-        extraBottom = bottomPadding,
-        minSystemInset = minSystemBottomInset
-    )
+    // Safety net: if already inside VanijyaBottomSheet or another BottomActionBar, never apply
+    // duplicate IME padding or a nested surface.
+    if (LocalInsideBottomActionBar.current) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
+            content = content
+        )
+        return
+    }
+
+    val barInsets = vanijyaBottomBarInsets(includeIme = includeImeInsets)
+    val effectiveContainerColor = containerColor.copy(alpha = 1f)
 
     Surface(
         color = effectiveContainerColor,
         contentColor = contentColor,
-        tonalElevation = if (glass.isAmoled) 0.dp else tonalElevation,
-        shadowElevation = if (glass.isAmoled) 0.dp else shadowElevation,
+        tonalElevation = tonalElevation,
+        shadowElevation = shadowElevation,
         shape = shape,
         modifier = modifier
             .fillMaxWidth()
-            .then(
-                if (showTopBorder) {
-                    Modifier.border(
-                        width = 1.dp,
-                        color = glass.borderGradientStart,
-                        shape = shape
-                    )
-                } else {
-                    Modifier
-                }
-            )
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(vanijyaHorizontalBarInsets())
-                .padding(
-                    start = horizontalPadding,
-                    end = horizontalPadding,
-                    top = topPadding,
-                    bottom = effectiveBottom
-                ),
-            content = content
-        )
+        Column(modifier = Modifier.fillMaxWidth()) {
+            if (showTopBorder) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+            CompositionLocalProvider(LocalInsideBottomActionBar provides true) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(barInsets)
+                        .consumeWindowInsets(barInsets)
+                        .padding(
+                            start = horizontalPadding,
+                            end = horizontalPadding,
+                            top = topPadding,
+                            bottom = maxOf(bottomPadding, minSystemBottomInset)
+                        ),
+                    content = content
+                )
+            }
+        }
     }
 }
 
 /**
- * Reusable frosted GlassSheet (ModalBottomSheet with glassmorphic surface, border, LocalContentColor,
- * guaranteed minimum bottom inset floor `max(navBars, ime, 16.dp) + 12.dp`, and optional pinned [bottomBar]).
+ * Legacy alias delegating directly to [VanijyaBottomSheet] so every existing bottom sheet in the
+ * app inherits Bug A (opaque surface, zero nested glass) and Bug B (single IME inset handling,
+ * 90% max height cap, pinned header & bottom bar) protections automatically.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GlassSheet(
     onDismissRequest: () -> Unit,
@@ -497,79 +538,14 @@ fun GlassSheet(
     bottomBar: (@Composable BoxScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val sheetContainer = MaterialTheme.colorScheme.surface
-    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    ModalBottomSheet(
+    VanijyaBottomSheet(
         onDismissRequest = onDismissRequest,
-        sheetState = sheetState,
-        containerColor = sheetContainer,
-        contentColor = onSurfaceColor,
-        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        modifier = modifier
-    ) {
-        CompositionLocalProvider(LocalContentColor provides onSurfaceColor) {
-            val scrollBottomPad = if (bottomBar == null) {
-                vanijyaEffectiveBottomPadding(
-                    includeIme = true,
-                    extraBottom = 16.dp,
-                    minSystemInset = 16.dp
-                )
-            } else {
-                12.dp
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .dismissKeyboardOnTapOutside()
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState())
-                        .windowInsetsPadding(vanijyaHorizontalBarInsets())
-                        .padding(
-                            start = 20.dp,
-                            end = 20.dp,
-                            top = 8.dp,
-                            bottom = scrollBottomPad
-                        ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    if (!title.isNullOrBlank()) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = onSurfaceColor
-                        )
-                    }
-                    if (!subtitle.isNullOrBlank()) {
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    content()
-                }
-                if (bottomBar != null) {
-                    BottomActionBar(
-                        shape = RectangleShape,
-                        containerColor = sheetContainer,
-                        tonalElevation = 4.dp,
-                        shadowElevation = 6.dp,
-                        topPadding = 8.dp,
-                        bottomPadding = 12.dp,
-                        horizontalPadding = 20.dp,
-                        content = bottomBar
-                    )
-                }
-            }
-        }
-    }
+        modifier = modifier,
+        title = title,
+        subtitle = subtitle,
+        bottomBar = bottomBar,
+        content = content
+    )
 }
 
 /**
@@ -667,33 +643,20 @@ fun GlassTile(
     )
     val shape = RoundedCornerShape(24.dp)
 
+    val tileBaseFill = if (glass.isDark) glass.cardFill else MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.94f)
     Column(
         modifier = modifier
             .scale(scale)
             .defaultMinSize(minWidth = 78.dp, minHeight = 88.dp)
-            .shadow(
-                elevation = if (glass.isAmoled) 0.dp else 8.dp,
-                shape = shape,
-                ambientColor = glass.shadowColor,
-                spotColor = glass.shadowColor
-            )
             .clip(shape)
+            .background(tileBaseFill, shape)
             .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        accentColor.copy(alpha = if (glass.isDark) 0.24f else 0.16f),
-                        glass.cardFill
-                    )
-                )
+                color = accentColor.copy(alpha = if (glass.isDark) 0.16f else 0.08f),
+                shape = shape
             )
             .border(
                 width = 1.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        accentColor.copy(alpha = 0.55f),
-                        glass.borderGradientEnd
-                    )
-                ),
+                color = accentColor.copy(alpha = if (glass.isDark) 0.45f else 0.34f),
                 shape = shape
             )
             .clickable(
@@ -1238,132 +1201,253 @@ data class GlassNavDestination(
 )
 
 /**
- * Floating pill-shaped glass bottom navigation bar with 5 tabs and filled/outlined icon states
- * with an animated selection indicator: Dashboard, Billing, Parties, Reports, Settings.
+ * Floating pill-shaped glass bottom navigation bar with 5 tabs, an opaque frosted glass fill +
+ * soft bottom fade scrim (so scrolling cards do not bleed visibly through the bar), and a raised
+ * 56dp circular glass Search button centred horizontally above the bar's top edge.
  */
 @Composable
 fun FloatingGlassNavBar(
     destinations: List<GlassNavDestination>,
     currentRoute: String,
     onSelectRoute: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenSearch: (() -> Unit)? = null,
+    bottomPadding: Dp = 16.dp
 ) {
     val glass = LocalVanijyaGlass.current
     val view = LocalView.current
+    val reduceMotion = rememberReduceMotionEnabled()
     val shape = RoundedCornerShape(32.dp)
+    val accent = MaterialTheme.colorScheme.primary
+    val hasCenterSearch = onOpenSearch != null
+    val middleIndex = destinations.size / 2
+    val scrimColor = MaterialTheme.colorScheme.background
+    val opaqueGlassTop = if (glass.isAmoled) {
+        NavBarAmoledGlassTop.copy(alpha = 0.98f)
+    } else if (glass.isDark) {
+        MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
+    } else {
+        MaterialTheme.colorScheme.surface.copy(alpha = 0.97f)
+    }
+    val opaqueGlassBottom = if (glass.isAmoled) {
+        NavBarAmoledGlassBottom.copy(alpha = 0.99f)
+    } else if (glass.isDark) {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.95f)
+    } else {
+        MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)
+    }
 
     Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .shadow(
-                elevation = if (glass.isAmoled) 0.dp else 20.dp,
-                shape = shape,
-                ambientColor = glass.shadowColor,
-                spotColor = glass.shadowColor
-            )
-            .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        glass.cardFillElevated,
-                        glass.cardFill
-                    )
-                )
-            )
-            .border(
-                width = 1.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        glass.borderGradientStart,
-                        VioletPrimary.copy(alpha = 0.35f),
-                        EmeraldPrimary.copy(alpha = 0.28f)
-                    )
-                ),
-                shape = shape
-            )
-            .padding(horizontal = 8.dp, vertical = 8.dp)
-            .testTag("floating_glass_nav_bar")
+        modifier = modifier.fillMaxWidth()
     ) {
-        val reduceMotion = rememberReduceMotionEnabled()
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            destinations.forEach { dest ->
-                val isSelected = currentRoute in dest.matchRoutes
-                val pillAlpha by animateFloatAsState(
-                    targetValue = if (isSelected) 1f else 0f,
-                    animationSpec = if (reduceMotion) tween(0) else spring(stiffness = Spring.StiffnessMediumLow),
-                    label = "nav_pill_alpha"
+        // Soft bottom fade scrim so scrolling content fades cleanly behind the floating bar
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(116.dp + bottomPadding)
+                .align(Alignment.BottomCenter)
+                .background(
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.0f to Color.Transparent,
+                            0.38f to scrimColor.copy(alpha = if (glass.isAmoled) 0.80f else 0.72f),
+                            0.78f to scrimColor.copy(alpha = 0.95f),
+                            1.0f to scrimColor.copy(alpha = 0.99f)
+                        )
+                    )
                 )
-                val iconScale by animateFloatAsState(
-                    targetValue = if (isSelected && !reduceMotion) 1.08f else 1f,
-                    animationSpec = if (reduceMotion) tween(0) else spring(stiffness = Spring.StiffnessMediumLow),
-                    label = "nav_icon_scale"
-                )
-                val activeTint = MaterialTheme.colorScheme.onSurface
-                val inactiveTint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
 
-                Column(
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(vanijyaHorizontalBarInsets())
+                .padding(
+                    start = 14.dp,
+                    end = 14.dp,
+                    bottom = bottomPadding
+                )
+        ) {
+            // Pill-shaped glass bar sits 28dp below the container top so half of the 56dp Search button rises above its top edge
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = if (hasCenterSearch) 28.dp else 0.dp)
+                    .shadow(
+                        elevation = if (glass.isAmoled) 0.dp else 18.dp,
+                        shape = shape,
+                        ambientColor = glass.shadowColor,
+                        spotColor = glass.shadowColor
+                    )
+                    .clip(shape)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(opaqueGlassTop, opaqueGlassBottom)
+                        )
+                    )
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                glass.cardFillElevated.copy(alpha = if (glass.isAmoled) 0.20f else 0.35f),
+                                glass.cardFill.copy(alpha = if (glass.isAmoled) 0.14f else 0.25f)
+                            )
+                        )
+                    )
+                    .border(
+                        width = 1.dp,
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                glass.borderGradientStart,
+                                accent.copy(alpha = 0.38f),
+                                EmeraldPrimary.copy(alpha = 0.28f)
+                            )
+                        ),
+                        shape = shape
+                    )
+                    .padding(horizontal = 6.dp, vertical = 6.dp)
+                    .testTag("floating_glass_nav_bar")
+            ) {
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 52.dp)
-                        .clip(RoundedCornerShape(24.dp))
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = if (hasCenterSearch) 74.dp else 56.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    destinations.forEachIndexed { idx, dest ->
+                        val isSelected = currentRoute in dest.matchRoutes
+                        val isMiddleUnderSearch = hasCenterSearch && idx == middleIndex
+                        val pillAlpha by animateFloatAsState(
+                            targetValue = if (isSelected) 1f else 0f,
+                            animationSpec = if (reduceMotion) tween(0) else spring(stiffness = Spring.StiffnessMediumLow),
+                            label = "nav_pill_alpha"
+                        )
+                        val iconScale by animateFloatAsState(
+                            targetValue = if (isSelected && !reduceMotion) 1.06f else 1f,
+                            animationSpec = if (reduceMotion) tween(0) else spring(stiffness = Spring.StiffnessMediumLow),
+                            label = "nav_icon_scale"
+                        )
+                        val activeTint = MaterialTheme.colorScheme.onSurface
+                        val inactiveTint = MaterialTheme.colorScheme.onSurfaceVariant
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = if (isMiddleUnderSearch) 74.dp else 64.dp)
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(
+                                    if (isSelected) {
+                                        Brush.linearGradient(
+                                            colors = listOf(
+                                                VioletPrimary.copy(alpha = 0.26f * pillAlpha),
+                                                EmeraldPrimary.copy(alpha = 0.18f * pillAlpha)
+                                            )
+                                        )
+                                    } else {
+                                        Brush.linearGradient(colors = listOf(Color.Transparent, Color.Transparent))
+                                    }
+                                )
+                                .then(
+                                    if (isSelected) {
+                                        Modifier.border(
+                                            width = 1.dp,
+                                            color = glass.borderGradientStart.copy(alpha = 0.55f),
+                                            shape = RoundedCornerShape(22.dp)
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .semantics(mergeDescendants = true) {
+                                    selected = isSelected
+                                    contentDescription = dest.label
+                                }
+                                .clickable(role = Role.Tab) {
+                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    onSelectRoute(dest.route)
+                                }
+                                .padding(
+                                    top = if (isMiddleUnderSearch) 26.dp else 10.dp,
+                                    bottom = 6.dp,
+                                    start = 2.dp,
+                                    end = 2.dp
+                                )
+                                .testTag(dest.testTag),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = if (isMiddleUnderSearch) Arrangement.Bottom else Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isSelected) dest.selectedIcon else dest.unselectedIcon,
+                                contentDescription = dest.label,
+                                tint = if (isSelected) activeTint else inactiveTint,
+                                modifier = Modifier
+                                    .size(if (isMiddleUnderSearch) 20.dp else 22.dp)
+                                    .scale(iconScale)
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = dest.label,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 11.sp
+                                ),
+                                color = if (isSelected) activeTint else inactiveTint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Raised 56dp round glass Search button centred horizontally on the floating bottom bar
+            if (onOpenSearch != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .size(56.dp)
+                        .shadow(
+                            elevation = if (glass.isAmoled) 6.dp else 14.dp,
+                            shape = CircleShape,
+                            ambientColor = accent.copy(alpha = 0.50f),
+                            spotColor = accent.copy(alpha = 0.65f)
+                        )
+                        .clip(CircleShape)
+                        .background(opaqueGlassTop)
                         .background(
-                            if (isSelected) {
-                                Brush.linearGradient(
-                                    colors = listOf(
-                                        VioletPrimary.copy(alpha = 0.28f * pillAlpha),
-                                        EmeraldPrimary.copy(alpha = 0.18f * pillAlpha)
-                                    )
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    accent.copy(alpha = if (glass.isDark) 0.28f else 0.16f),
+                                    MaterialTheme.colorScheme.secondary.copy(alpha = if (glass.isDark) 0.18f else 0.10f)
                                 )
-                            } else {
-                                Brush.linearGradient(colors = listOf(Color.Transparent, Color.Transparent))
-                            }
+                            )
                         )
-                        .then(
-                            if (isSelected) {
-                                Modifier.border(
-                                    width = 1.dp,
-                                    color = glass.borderGradientStart.copy(alpha = 0.55f),
-                                    shape = RoundedCornerShape(24.dp)
+                        .border(
+                            width = 1.5.dp,
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    accent.copy(alpha = 0.90f),
+                                    accent.copy(alpha = 0.45f)
                                 )
-                            } else {
-                                Modifier
-                            }
+                            ),
+                            shape = CircleShape
                         )
-                        .semantics(mergeDescendants = true) {
-                            selected = isSelected
-                            contentDescription = dest.label
+                        .semantics {
+                            contentDescription = "Search"
                         }
-                        .clickable(role = Role.Tab) {
+                        .clickable(role = Role.Button) {
                             view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            onSelectRoute(dest.route)
+                            onOpenSearch()
                         }
-                        .padding(vertical = 6.dp, horizontal = 4.dp)
-                        .testTag(dest.testTag),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                        .testTag("bottom_bar_center_search_btn"),
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (isSelected) dest.selectedIcon else dest.unselectedIcon,
-                        contentDescription = dest.label,
-                        tint = if (isSelected) activeTint else inactiveTint,
-                        modifier = Modifier
-                            .size(22.dp)
-                            .scale(iconScale)
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = dest.label,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 11.sp
-                        ),
-                        color = if (isSelected) activeTint else inactiveTint,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        imageVector = Icons.Default.Search,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(24.dp)
                     )
                 }
             }
@@ -1842,11 +1926,41 @@ fun StatTile(
                     )
                 }
                 if (!changeBadge.isNullOrBlank()) {
-                    Text(
-                        text = changeBadge,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = accentColor
-                    )
+                    val trimmedBadge = changeBadge.trim()
+                    val isSignedPercent = trimmedBadge.startsWith("+") || trimmedBadge.startsWith("-")
+                    val glass = LocalVanijyaGlass.current
+                    if (isSignedPercent) {
+                        val isUp = trimmedBadge.startsWith("+")
+                        val trendTint = if (isPositiveTrend) {
+                            if (glass.isDark) EmeraldPrimary else StatusEmeraldTextLight
+                        } else {
+                            if (glass.isDark) CoralError else StatusCoralTextLight
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isUp) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
+                                contentDescription = if (isUp) "Up" else "Down",
+                                tint = trendTint,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = trimmedBadge.removePrefix("+").removePrefix("-").trim(),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = trendTint,
+                                maxLines = 1
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = trimmedBadge,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = accentColor,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }
@@ -2465,8 +2579,12 @@ fun SectionHeader(
     modifier: Modifier = Modifier,
     actionText: String? = null,
     actionIcon: ImageVector? = null,
+    actionTint: Color? = null,
     onActionClick: (() -> Unit)? = null
 ) {
+    val glass = LocalVanijyaGlass.current
+    val defaultActionTint = if (glass.isDark) GoldPrimary else SectionActionAmberLight
+    val resolvedTint = actionTint ?: defaultActionTint
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -2477,12 +2595,31 @@ fun SectionHeader(
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onSurface
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
         )
         if (actionText != null && onActionClick != null) {
-            val hadLeadingPlus = actionText.trimStart().startsWith("+")
-            val cleanActionText = sanitizeLeadingPlus(actionText)
-            val resolvedIcon = actionIcon ?: if (hadLeadingPlus) Icons.Default.Add else null
+            val trimmed = actionText.trimStart()
+            val hadLeadingPlus = trimmed.startsWith("+")
+            val hadLeadingMinus = trimmed.startsWith("-")
+            val isTrendChange = (hadLeadingPlus || hadLeadingMinus) && trimmed.contains("%")
+            val cleanActionText = when {
+                isTrendChange -> trimmed.removePrefix("+").removePrefix("-").trim()
+                else -> sanitizeLeadingPlus(actionText)
+            }
+            val resolvedIcon = actionIcon ?: when {
+                isTrendChange && hadLeadingPlus -> Icons.Default.ArrowUpward
+                isTrendChange && hadLeadingMinus -> Icons.Default.ArrowDownward
+                hadLeadingPlus -> Icons.Default.Add
+                else -> null
+            }
+            val effectiveTint = actionTint ?: when {
+                isTrendChange && hadLeadingPlus -> if (glass.isDark) EmeraldPrimary else StatusEmeraldTextLight
+                isTrendChange && hadLeadingMinus -> if (glass.isDark) CoralError else StatusCoralTextLight
+                else -> resolvedTint
+            }
             TextButton(
                 onClick = onActionClick,
                 modifier = Modifier.defaultMinSize(minHeight = 48.dp)
@@ -2491,7 +2628,7 @@ fun SectionHeader(
                     Icon(
                         imageVector = resolvedIcon,
                         contentDescription = cleanActionText,
-                        tint = GoldPrimary,
+                        tint = effectiveTint,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
@@ -2499,7 +2636,7 @@ fun SectionHeader(
                 Text(
                     text = cleanActionText,
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = GoldPrimary,
+                    color = effectiveTint,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -2516,7 +2653,8 @@ fun EmptyState(
     modifier: Modifier = Modifier,
     actionLabel: String? = null,
     actionIcon: ImageVector? = Icons.Default.Add,
-    onActionClick: (() -> Unit)? = null
+    onActionClick: (() -> Unit)? = null,
+    scrollable: Boolean = false
 ) {
     VanijyaEmptyState(
         icon = icon,
@@ -2525,12 +2663,14 @@ fun EmptyState(
         modifier = modifier,
         actionLabel = actionLabel,
         actionIcon = actionIcon,
-        onActionClick = onActionClick
+        onActionClick = onActionClick,
+        scrollable = scrollable
     )
 }
 
 /**
  * Reusable EmptyState glass card component with icon, title, subtitle, and optional CTA button.
+ * Supports optional [scrollable] mode with guaranteed clearance above the floating bottom bar.
  */
 @Composable
 fun VanijyaEmptyState(
@@ -2540,11 +2680,22 @@ fun VanijyaEmptyState(
     modifier: Modifier = Modifier,
     actionLabel: String? = null,
     actionIcon: ImageVector? = Icons.Default.Add,
-    onActionClick: (() -> Unit)? = null
+    onActionClick: (() -> Unit)? = null,
+    scrollable: Boolean = false
 ) {
+    val scrollModifier = if (scrollable) {
+        val bottomPad = vanijyaTabListBottomPadding(extraFabSpace = false)
+        Modifier
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = bottomPad)
+    } else {
+        Modifier
+    }
     GlassCard(
-        modifier = modifier.fillMaxWidth(),
-        cornerRadius = 26.dp,
+        modifier = modifier
+            .then(scrollModifier)
+            .fillMaxWidth(),
+        cornerRadius = 24.dp,
         contentPadding = PaddingValues(24.dp)
     ) {
         Column(
@@ -2725,7 +2876,10 @@ fun GlassSubScreen(
                 .testTag(screenTestTag)
         ) {
             Surface(
-                color = glass.cardFillElevated,
+                color = MaterialTheme.colorScheme.surface,
+                contentColor = onSurface,
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -2739,8 +2893,8 @@ fun GlassSubScreen(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(glass.pillFill)
-                            .border(1.dp, glass.borderGradientStart, CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow, CircleShape)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
                             .testTag(backButtonTestTag)
                     ) {
                         Icon(
@@ -2770,7 +2924,7 @@ fun GlassSubScreen(
                     }
                 }
             }
-            HorizontalDivider(color = glass.subtleDivider)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             if (scrollable) {
                 val hasBottomNav = LocalHasBottomNavBar.current
                 val effectiveBottom = vanijyaEffectiveBottomPadding(
@@ -2806,7 +2960,8 @@ fun GlassSubScreen(
 
 /**
  * Full-screen editor container for Item Form, Party Form, and Payroll Run.
- * Hides the floating bottom bar while open (via parent callback) and registers BackHandler.
+ * Delegates to [VanijyaFormScreen] for an opaque top bar with bottom divider, single IME/navBar
+ * inset handling, and crisp readable surfaces across Light, Dark, and AMOLED themes.
  */
 @Composable
 fun GlassFullScreenEditor(
@@ -2822,124 +2977,35 @@ fun GlassFullScreenEditor(
     bottomBarTestTag: String? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val glass = LocalVanijyaGlass.current
-    val onSurface = MaterialTheme.colorScheme.onSurface
     val handleBack = onBack ?: onDismissRequest
-    BackHandler(onBack = handleBack)
-
-    CompositionLocalProvider(LocalContentColor provides onSurface) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            glass.backgroundGradientStart,
-                            glass.backgroundGradientMid,
-                            glass.backgroundGradientEnd
-                        )
-                    )
-                )
-                .dismissKeyboardOnTapOutside()
-                .testTag(screenTestTag)
-        ) {
-            Surface(
-                color = glass.cardFillElevated,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
+    VanijyaFormScreen(
+        title = title,
+        subtitle = subtitle,
+        onBack = handleBack,
+        screenTestTag = screenTestTag,
+        backButtonTestTag = backButtonTestTag,
+        scrollable = true,
+        topBarActions = if (onTopSaveClick != null) {
+            {
+                IconButton(
+                    onClick = onTopSaveClick,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .size(48.dp)
+                        .testTag(topSaveButtonTestTag)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        IconButton(
-                            onClick = handleBack,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(glass.pillFill)
-                                .border(1.dp, glass.borderGradientStart, CircleShape)
-                                .testTag(backButtonTestTag)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
-                                tint = onSurface
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = title,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (!subtitle.isNullOrBlank()) {
-                                Text(
-                                    text = subtitle,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                    if (onTopSaveClick != null) {
-                        IconButton(
-                            onClick = onTopSaveClick,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag(topSaveButtonTestTag)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Save,
-                                contentDescription = "Save",
-                                tint = EmeraldPrimary
-                            )
-                        }
-                    }
+                    Icon(
+                        imageVector = Icons.Default.Save,
+                        contentDescription = "Save",
+                        tint = EmeraldPrimary
+                    )
                 }
             }
-            HorizontalDivider(color = glass.subtleDivider)
-            val bodyBottomPad = if (bottomBar == null) {
-                vanijyaEffectiveBottomPadding(
-                    includeIme = true,
-                    extraBottom = 12.dp,
-                    minSystemInset = 16.dp
-                )
-            } else {
-                12.dp
-            }
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 12.dp,
-                        bottom = bodyBottomPad
-                    ),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                content = content
-            )
-            if (bottomBar != null) {
-                BottomActionBar(
-                    testTag = bottomBarTestTag,
-                    content = bottomBar
-                )
-            }
-        }
-    }
+        } else {
+            null
+        },
+        bottomBar = bottomBar,
+        bottomBarTestTag = bottomBarTestTag,
+        content = content
+    )
 }
 

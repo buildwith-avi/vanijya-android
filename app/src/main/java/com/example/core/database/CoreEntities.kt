@@ -7,7 +7,7 @@ import androidx.room.PrimaryKey
 
 @Entity(
     tableName = "company",
-    indices = [Index("company_id"), Index("is_deleted")]
+    indices = [Index("company_id"), Index("is_deleted"), Index("deleted_at_ms")]
 )
 data class CompanyEntity(
     @PrimaryKey
@@ -28,13 +28,16 @@ data class CompanyEntity(
     @ColumnInfo(name = "gst_mode") val gstMode: String = "REGULAR_GST", // REGULAR_GST, COMPOSITION, NON_GST
     @ColumnInfo(name = "fy_start_month") val fyStartMonth: Int = 4, // April
     @ColumnInfo(name = "signature_uri") val signatureUri: String = "",
+    @ColumnInfo(name = "signatory_name") val signatoryName: String = "",
+    @ColumnInfo(name = "signatory_designation") val signatoryDesignation: String = "",
     @ColumnInfo(name = "upi_id") val upiId: String = "",
     @ColumnInfo(name = "bank_name") val bankName: String = "",
     @ColumnInfo(name = "bank_account_no") val bankAccountNo: String = "",
     @ColumnInfo(name = "bank_ifsc") val bankIfsc: String = "",
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
-    @ColumnInfo(name = "is_deleted") val isDeleted: Boolean = false
+    @ColumnInfo(name = "is_deleted") val isDeleted: Boolean = false,
+    @ColumnInfo(name = "deleted_at_ms") val deletedAtMs: Long? = null
 )
 
 @Entity(
@@ -203,4 +206,21 @@ data class HsnMasterEntity(
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
     @ColumnInfo(name = "is_deleted") val isDeleted: Boolean = false
+)
+
+/**
+ * Minimal global log of firm lifecycle events (soft delete, restore, permanent delete, auto-purge).
+ * Intentionally stores ONLY firm name, action, timestamp, and high-level counts — zero business data.
+ */
+@Entity(
+    tableName = "firm_activity_log",
+    indices = [Index("created_at")]
+)
+data class FirmActivityLogEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "id") val id: String,
+    @ColumnInfo(name = "firm_name") val firmName: String,
+    @ColumnInfo(name = "action") val action: String, // SOFT_DELETED, RESTORED, PERMANENTLY_DELETED, AUTO_PURGED
+    @ColumnInfo(name = "summary_counts") val summaryCounts: String = "",
+    @ColumnInfo(name = "created_at") val createdAt: Long
 )

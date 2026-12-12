@@ -357,8 +357,10 @@ class Step9AUiQualityA11yLanguageRobolectricTest {
             composeTestRule.onNodeWithTag("dashboard_hero_cash_bank_card").assertIsDisplayed()
         }
 
-        // Open Settings from the top bar gear icon, then navigate back to Dashboard
-        composeTestRule.onNodeWithTag("home_top_bar_settings_btn").performClick()
+        // Open Settings from the Avatar menu, then navigate back to Dashboard
+        composeTestRule.onNodeWithTag("dashboard_profile_avatar").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("avatar_menu_settings").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("settings_search_input").assertIsDisplayed()
 

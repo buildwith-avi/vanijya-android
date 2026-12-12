@@ -36,7 +36,7 @@ fun GstFoundationScreen(taxRates: List<TaxRateEntity>) {
             Spacer(modifier = Modifier.height(8.dp))
             SectionHeader(title = "GST Slabs, HSN Summary & GSTR-1 / GSTR-3B")
             Text(
-                text = "Configured Indian GST tax slabs stored in SQLCipher (`tax_rate` table):",
+                text = "Configured Indian GST tax slabs saved on this device:",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

@@ -59,6 +59,8 @@ import com.example.core.designsystem.GlassSubScreen
 import com.example.core.designsystem.GlassTile
 import com.example.core.designsystem.StatTile
 import com.example.core.designsystem.StatusChip
+import com.example.core.designsystem.ToolGrid
+import com.example.core.designsystem.ToolGridItem
 import com.example.core.designsystem.VanijyaButton
 import com.example.core.designsystem.VanijyaSnackbarHost
 import com.example.core.designsystem.rememberVanijyaSnackbarController
@@ -485,117 +487,81 @@ fun GstHubScreen(
                                 }
                             }
 
-                            // 6 Feature Tiles (2x3 Grid)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                GlassTile(
-                                    label = "GSTR-1",
-                                    subtitle = "${gstr1Report.table4B2bRows.size + gstr1Report.table5B2clRows.size + gstr1Report.table7B2csRows.size} entries",
-                                    icon = Icons.Default.ReceiptLong,
-                                    accentColor = GoldPrimary,
-                                    onClick = {
-                                        activeGstr1Table = Gstr1TableId.TABLE_4_B2B
-                                        activeSubView = GstSubView.GSTR1
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                    testTag = "gst_tile_gstr1"
-                                )
-                                GlassTile(
-                                    label = if (isComposition) "CMP-08 / 3B" else "GSTR-3B",
-                                    subtitle = "Tables 3.1 to 5",
-                                    icon = Icons.Default.Assessment,
-                                    accentColor = VioletPrimary,
-                                    onClick = { activeSubView = GstSubView.GSTR3B },
-                                    modifier = Modifier.weight(1f),
-                                    testTag = "gst_tile_gstr3b"
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                GlassTile(
-                                    label = "HSN Summary",
-                                    subtitle = "B2B (${gstr1Report.table12HsnB2bRows.size}) & B2C (${gstr1Report.table12HsnB2cRows.size})",
-                                    icon = Icons.Default.TableChart,
-                                    accentColor = AmberSale,
-                                    onClick = {
-                                        activeGstr1Table = Gstr1TableId.TABLE_12_HSN_B2B
-                                        activeSubView = GstSubView.HSN
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                    testTag = "gst_tile_hsn"
-                                )
-                                GlassTile(
-                                    label = "Registers",
-                                    subtitle = "9 GST ledgers",
-                                    icon = Icons.Default.Description,
-                                    accentColor = PurchaseBlue,
-                                    onClick = { activeSubView = GstSubView.REGISTERS },
-                                    modifier = Modifier.weight(1f),
-                                    testTag = "gst_tile_registers"
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                GlassTile(
-                                    label = "Tax Payable",
-                                    subtitle = "ITC set-off calc",
-                                    icon = Icons.Default.AccountBalance,
-                                    accentColor = EmeraldPrimary,
-                                    onClick = { activeSubView = GstSubView.TAX_PAYABLE },
-                                    modifier = Modifier.weight(1f),
-                                    testTag = "gst_tile_tax_payable"
-                                )
-                                GlassTile(
-                                    label = "Filing Calendar",
-                                    subtitle = "Due dates & ARN",
-                                    icon = Icons.Default.CalendarMonth,
-                                    accentColor = CoralError,
-                                    onClick = { activeSubView = GstSubView.CALENDAR },
-                                    modifier = Modifier.weight(1f),
-                                    testTag = "gst_tile_calendar"
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                GlassTile(
-                                    label = "GSTR-2B Match",
-                                    subtitle = "Offline ITC reco",
-                                    icon = Icons.Default.CompareArrows,
-                                    accentColor = PurchaseBlue,
-                                    onClick = { activeSubView = GstSubView.GSTR2B },
-                                    modifier = Modifier.weight(1f),
-                                    testTag = "gst_tile_gstr2b"
-                                )
-                                GlassTile(
-                                    label = "GSTR-9 Helper",
-                                    subtitle = "Annual CA tables",
-                                    icon = Icons.Default.Summarize,
-                                    accentColor = VioletPrimary,
-                                    onClick = { activeSubView = GstSubView.GSTR9 },
-                                    modifier = Modifier.weight(1f),
-                                    testTag = "gst_tile_gstr9"
-                                )
-                            }
-
-                            GlassTile(
-                                label = "E-Invoice & E-Way Bulk Export",
-                                subtitle = "Offline JSON/ZIP for portal & NIC upload",
-                                icon = Icons.Default.LocalShipping,
-                                accentColor = GoldPrimary,
-                                onClick = { activeSubView = GstSubView.EINVOICE_EWAY },
-                                modifier = Modifier.fillMaxWidth(),
-                                testTag = "gst_tile_einvoice_eway"
+                            // GST Return & Compliance Modules in equal 4-col ToolGrid
+                            ToolGrid(
+                                columns = 4,
+                                items = listOf(
+                                    ToolGridItem(
+                                        label = "GSTR-1",
+                                        icon = Icons.Default.ReceiptLong,
+                                        tint = GoldPrimary,
+                                        onClick = {
+                                            activeGstr1Table = Gstr1TableId.TABLE_4_B2B
+                                            activeSubView = GstSubView.GSTR1
+                                        },
+                                        testTag = "gst_tile_gstr1"
+                                    ),
+                                    ToolGridItem(
+                                        label = if (isComposition) "CMP-08" else "GSTR-3B",
+                                        icon = Icons.Default.Assessment,
+                                        tint = VioletPrimary,
+                                        onClick = { activeSubView = GstSubView.GSTR3B },
+                                        testTag = "gst_tile_gstr3b"
+                                    ),
+                                    ToolGridItem(
+                                        label = "HSN Summary",
+                                        icon = Icons.Default.TableChart,
+                                        tint = AmberSale,
+                                        onClick = {
+                                            activeGstr1Table = Gstr1TableId.TABLE_12_HSN_B2B
+                                            activeSubView = GstSubView.HSN
+                                        },
+                                        testTag = "gst_tile_hsn"
+                                    ),
+                                    ToolGridItem(
+                                        label = "Registers",
+                                        icon = Icons.Default.Description,
+                                        tint = PurchaseBlue,
+                                        onClick = { activeSubView = GstSubView.REGISTERS },
+                                        testTag = "gst_tile_registers"
+                                    ),
+                                    ToolGridItem(
+                                        label = "Tax Payable",
+                                        icon = Icons.Default.AccountBalance,
+                                        tint = EmeraldPrimary,
+                                        onClick = { activeSubView = GstSubView.TAX_PAYABLE },
+                                        testTag = "gst_tile_tax_payable"
+                                    ),
+                                    ToolGridItem(
+                                        label = "Filing Calendar",
+                                        icon = Icons.Default.CalendarMonth,
+                                        tint = CoralError,
+                                        onClick = { activeSubView = GstSubView.CALENDAR },
+                                        testTag = "gst_tile_calendar"
+                                    ),
+                                    ToolGridItem(
+                                        label = "GSTR-2B Match",
+                                        icon = Icons.Default.CompareArrows,
+                                        tint = PurchaseBlue,
+                                        onClick = { activeSubView = GstSubView.GSTR2B },
+                                        testTag = "gst_tile_gstr2b"
+                                    ),
+                                    ToolGridItem(
+                                        label = "GSTR-9 Helper",
+                                        icon = Icons.Default.Summarize,
+                                        tint = VioletPrimary,
+                                        onClick = { activeSubView = GstSubView.GSTR9 },
+                                        testTag = "gst_tile_gstr9"
+                                    ),
+                                    ToolGridItem(
+                                        label = "E-Invoice & E-Way",
+                                        icon = Icons.Default.LocalShipping,
+                                        tint = GoldPrimary,
+                                        onClick = { activeSubView = GstSubView.EINVOICE_EWAY },
+                                        testTag = "gst_tile_einvoice_eway"
+                                    )
+                                ),
+                                testTag = "gst_hub_tools_grid"
                             )
 
                             GstDisclaimerBanner()

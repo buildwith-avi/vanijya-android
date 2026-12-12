@@ -767,7 +767,7 @@ object StockAndFinanceReportPdfGenerators {
             blackAndWhite = printSettings.blackAndWhitePrint
         )
         val logoBitmap = if (printSettings.showLogo) {
-            ClassicGstInvoicePdfGenerator.loadLocalBitmapSafe(context, company?.logoUri.orEmpty(), 160)
+            ClassicGstInvoicePdfGenerator.loadLocalBitmapSafe(context, company?.logoUri.orEmpty(), 320)
         } else null
         val loadedBitmaps = ArrayList<Bitmap>()
 
@@ -779,7 +779,8 @@ object StockAndFinanceReportPdfGenerators {
                 reportTitle = "Item Price List & Catalogue",
                 periodLabel = periodLabel,
                 filtersApplied = "${active.size} Items • Visual Product Grid",
-                generatedAtMs = System.currentTimeMillis()
+                generatedAtMs = System.currentTimeMillis(),
+                logoSize = printSettings.logoSize
             )
             VanijyaReportPdfEngine.drawSummaryStrip(
                 builder = builder,

@@ -44,6 +44,8 @@ import androidx.compose.material.icons.filled.Notes
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -178,10 +180,9 @@ fun EmployeeFormScreen(
     }
 
     val allowanceRows = remember(existingSalaryStructure) {
-        val parsed = existingSalaryStructure?.let { SalaryStructureCalculator.parseLines(it.allowancesJson) }
-        val initial = if (!parsed.isNullOrEmpty()) parsed else SalaryStructureCalculator.defaultAllowanceTemplates
+        val parsed = existingSalaryStructure?.let { SalaryStructureCalculator.parseLines(it.allowancesJson) }.orEmpty()
         mutableStateListOf<EditableSalaryRow>().apply {
-            initial.forEach { line ->
+            parsed.forEach { line ->
                 val txt = when (line.mode) {
                     SalaryComponentMode.FIXED -> if (line.amountPaise > 0L) (line.amountPaise / 100L).toString() else ""
                     SalaryComponentMode.PERCENT -> if (line.percentBps > 0) (line.percentBps / 100.0).let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() } else ""
@@ -192,10 +193,9 @@ fun EmployeeFormScreen(
     }
 
     val deductionRows = remember(existingSalaryStructure) {
-        val parsed = existingSalaryStructure?.let { SalaryStructureCalculator.parseLines(it.deductionsJson) }
-        val initial = if (!parsed.isNullOrEmpty()) parsed else SalaryStructureCalculator.defaultDeductionTemplates
+        val parsed = existingSalaryStructure?.let { SalaryStructureCalculator.parseLines(it.deductionsJson) }.orEmpty()
         mutableStateListOf<EditableSalaryRow>().apply {
-            initial.forEach { line ->
+            parsed.forEach { line ->
                 val txt = when (line.mode) {
                     SalaryComponentMode.FIXED -> if (line.amountPaise > 0L) (line.amountPaise / 100L).toString() else ""
                     SalaryComponentMode.PERCENT -> if (line.percentBps > 0) (line.percentBps / 100.0).let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() } else ""
@@ -204,6 +204,8 @@ fun EmployeeFormScreen(
             }
         }
     }
+    var advancedPayExpanded by rememberSaveable { mutableStateOf(false) }
+    var showClearPayComponentsDialog by rememberSaveable { mutableStateOf(false) }
 
     // Bank & Payment
     var bankName by rememberSaveable { mutableStateOf(existingEmployee?.bankName.orEmpty()) }
@@ -386,45 +388,54 @@ fun EmployeeFormScreen(
             .testTag("employee_form_screen")
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top bar
-            Surface(color = glass.cardFillElevated, modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = onBack,
+            // Top bar (opaque surface with divider so scrolled cards never bleed underneath)
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
                         modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(glass.pillFill)
-                            .border(1.dp, glass.borderGradientStart, CircleShape)
-                            .testTag("employee_form_back_btn")
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                                .testTag("employee_form_back_btn")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isEdit) "Edit Employee" else "Add Employee",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Stored locally and backup-ready",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isEdit) "Edit Employee" else "Add Employee",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Stored locally and backup-ready",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
             }
 
             LazyColumn(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .testTag("employee_form_list"),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -703,115 +714,296 @@ fun EmployeeFormScreen(
                     }
                 }
 
-                // 3. SALARY STRUCTURE SECTION
+                // 3. SIMPLE SALARY SECTION (Salary type + Salary amount only; Advanced pay settings collapsed)
                 item {
+                    val simpleSalaryTypes = listOf(
+                        Step6AConstants.SALARY_MONTHLY to "Monthly",
+                        Step6AConstants.SALARY_DAILY to "Daily wage",
+                        Step6AConstants.SALARY_HOURLY to "Hourly",
+                        Step6AConstants.SALARY_PIECE_RATE to "Piece rate"
+                    )
+                    val salaryAmountLabel = when (salaryType) {
+                        Step6AConstants.SALARY_DAILY -> "Daily wage"
+                        Step6AConstants.SALARY_HOURLY -> "Hourly rate"
+                        Step6AConstants.SALARY_PIECE_RATE -> "Rate per piece"
+                        Step6AConstants.SALARY_COMMISSION -> "Base pay"
+                        else -> "Monthly salary"
+                    }
+                    val hasPayExtras = allowanceRows.isNotEmpty() || deductionRows.isNotEmpty()
+
                     CollapsibleFormSection(
-                        title = "Salary structure",
-                        subtitle = "${Step6AConstants.salaryTypeLabel(salaryType)} • Net ${if (hideAmounts) "₹ •••••" else Money(breakdown.netPayPaise).formatIndian(decimals = decimals)}",
+                        title = "Salary",
+                        subtitle = "${Step6AConstants.salaryTypeLabel(salaryType)} • ${if (hideAmounts) "₹ •••••" else Money(breakdown.netPayPaise).formatIndian(decimals = decimals)}",
                         icon = Icons.Default.Payments,
                         expanded = salaryExpanded,
                         onToggle = { salaryExpanded = !salaryExpanded },
                         testTag = "section_salary"
                     ) {
-                        var salaryTypeMenuOpen by remember { mutableStateOf(false) }
-                        Box(modifier = Modifier.fillMaxWidth()) {
-                            OutlinedTextField(
-                                value = Step6AConstants.salaryTypeLabel(salaryType),
-                                onValueChange = {},
-                                readOnly = true,
-                                label = { Text("Salary type") },
-                                trailingIcon = {
-                                    IconButton(onClick = { salaryTypeMenuOpen = true }) {
-                                        Icon(Icons.Default.ExpandMore, contentDescription = "Select salary type")
-                                    }
-                                },
-                                colors = vanijyaTextFieldColors(),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { salaryTypeMenuOpen = true }
-                            )
-                            DropdownMenu(expanded = salaryTypeMenuOpen, onDismissRequest = { salaryTypeMenuOpen = false }) {
-                                Step6AConstants.salaryTypeLabels.forEach { (code, lbl) ->
-                                    DropdownMenuItem(text = { Text(lbl) }, onClick = { salaryType = code; salaryTypeMenuOpen = false })
+                        Text(
+                            text = "Salary type",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            simpleSalaryTypes.forEach { (code, lbl) ->
+                                val selected = salaryType == code
+                                Surface(
+                                    color = if (selected) MaterialTheme.colorScheme.primaryContainer else glass.pillFill,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { salaryType = code }
+                                        .testTag("salary_type_chip_$code")
+                                ) {
+                                    Text(
+                                        text = lbl,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                                    )
                                 }
                             }
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Spacer(modifier = Modifier.height(10.dp))
                         OutlinedTextField(
                             value = basicPayText,
                             onValueChange = { v -> basicPayText = v.filter { it.isDigit() || it == '.' } },
-                            label = {
-                                Text(
-                                    when (salaryType) {
-                                        Step6AConstants.SALARY_DAILY -> "Daily basic wage (₹)"
-                                        Step6AConstants.SALARY_HOURLY -> "Hourly rate (₹)"
-                                        Step6AConstants.SALARY_PIECE_RATE -> "Rate per piece (₹)"
-                                        Step6AConstants.SALARY_COMMISSION -> "Base pay / commission base (₹)"
-                                        else -> "Monthly basic pay (₹)"
-                                    }
-                                )
-                            },
+                            label = { Text(salaryAmountLabel) },
+                            prefix = { Text("₹ ") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
                             colors = vanijyaTextFieldColors(),
-                            modifier = Modifier.fillMaxWidth().testTag("employee_basic_pay_input")
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("employee_basic_pay_input")
                         )
 
                         Spacer(modifier = Modifier.height(10.dp))
-                        Text("Allowances (HRA, DA, Conveyance & custom)", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                        HorizontalDivider(color = glass.subtleDivider)
                         Spacer(modifier = Modifier.height(6.dp))
-                        allowanceRows.forEachIndexed { idx, row ->
-                            SalaryComponentEditorRow(
-                                row = row,
-                                onChange = { updated -> allowanceRows[idx] = updated },
-                                onRemove = { allowanceRows.removeAt(idx) }
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                        }
-                        TextButton(onClick = { allowanceRows.add(EditableSalaryRow(name = "Other Allowance")) }) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Add allowance")
-                        }
 
-                        HorizontalDivider(color = glass.subtleDivider, modifier = Modifier.padding(vertical = 8.dp))
-                        Text("Deductions (PF, ESI, Professional Tax, TDS & custom)", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
-                        Spacer(modifier = Modifier.height(6.dp))
-                        deductionRows.forEachIndexed { idx, row ->
-                            SalaryComponentEditorRow(
-                                row = row,
-                                onChange = { updated -> deductionRows[idx] = updated },
-                                onRemove = { deductionRows.removeAt(idx) }
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                        }
-                        TextButton(onClick = { deductionRows.add(EditableSalaryRow(name = "Other Deduction")) }) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Add deduction")
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
+                        // Collapsed by default: Advanced pay settings (Allowances & Deductions)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { advancedPayExpanded = !advancedPayExpanded }
+                                .padding(vertical = 8.dp, horizontal = 4.dp)
+                                .testTag("employee_advanced_pay_toggle"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Advanced pay settings",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (hasPayExtras) {
+                                        "${allowanceRows.size} allowance(s) • ${deductionRows.size} deduction(s)"
+                                    } else {
+                                        "Optional allowances and deductions"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(
+                                imageVector = if (advancedPayExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = "Toggle advanced pay settings",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        if (advancedPayExpanded) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "Allowances",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            if (allowanceRows.isEmpty()) {
+                                Text(
+                                    text = "No allowances added",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag("employee_allowances_empty_text")
+                                )
+                            } else {
+                                allowanceRows.forEachIndexed { idx, row ->
+                                    SalaryComponentEditorRow(
+                                        row = row,
+                                        onChange = { updated -> allowanceRows[idx] = updated },
+                                        onRemove = { allowanceRows.removeAt(idx) }
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Column {
-                                    Text("Gross", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    AmountText(amount = Money(breakdown.grossPayPaise), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), masked = hideAmounts, decimals = decimals)
+                                listOf("HRA", "DA", "Conveyance").forEach { suggestion ->
+                                    Surface(
+                                        color = glass.pillFill,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable {
+                                                allowanceRows.add(
+                                                    EditableSalaryRow(
+                                                        name = suggestion,
+                                                        mode = SalaryComponentMode.FIXED,
+                                                        valueText = ""
+                                                    )
+                                                )
+                                            }
+                                            .testTag("employee_suggest_allowance_$suggestion")
+                                    ) {
+                                        Text(
+                                            text = suggestion,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        )
+                                    }
                                 }
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("Deductions", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    AmountText(amount = Money(breakdown.totalDeductionsPaise), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = CoralError, masked = hideAmounts, decimals = decimals)
+                            }
+                            TextButton(
+                                onClick = {
+                                    allowanceRows.add(
+                                        EditableSalaryRow(
+                                            name = "Allowance",
+                                            mode = SalaryComponentMode.FIXED,
+                                            valueText = ""
+                                        )
+                                    )
+                                },
+                                modifier = Modifier.testTag("employee_add_allowance_btn")
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Add allowance")
+                            }
+
+                            HorizontalDivider(color = glass.subtleDivider, modifier = Modifier.padding(vertical = 8.dp))
+
+                            Text(
+                                text = "Deductions",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            if (deductionRows.isEmpty()) {
+                                Text(
+                                    text = "No deductions added",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag("employee_deductions_empty_text")
+                                )
+                            } else {
+                                deductionRows.forEachIndexed { idx, row ->
+                                    SalaryComponentEditorRow(
+                                        row = row,
+                                        onChange = { updated -> deductionRows[idx] = updated },
+                                        onRemove = { deductionRows.removeAt(idx) }
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
                                 }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text("Net Pay", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    AmountText(amount = Money(breakdown.netPayPaise), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = EmeraldPrimary, masked = hideAmounts, decimals = decimals)
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf("PF", "ESI", "Professional tax").forEach { suggestion ->
+                                    val tagKey = suggestion.replace(" ", "_")
+                                    Surface(
+                                        color = glass.pillFill,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable {
+                                                deductionRows.add(
+                                                    EditableSalaryRow(
+                                                        name = suggestion,
+                                                        mode = SalaryComponentMode.FIXED,
+                                                        valueText = ""
+                                                    )
+                                                )
+                                            }
+                                            .testTag("employee_suggest_deduction_$tagKey")
+                                    ) {
+                                        Text(
+                                            text = suggestion,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            TextButton(
+                                onClick = {
+                                    deductionRows.add(
+                                        EditableSalaryRow(
+                                            name = "Deduction",
+                                            mode = SalaryComponentMode.FIXED,
+                                            valueText = ""
+                                        )
+                                    )
+                                },
+                                modifier = Modifier.testTag("employee_add_deduction_btn")
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Add deduction")
+                            }
+
+                            if (hasPayExtras) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Surface(
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column {
+                                            Text("Gross", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            AmountText(amount = Money(breakdown.grossPayPaise), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), masked = hideAmounts, decimals = decimals)
+                                        }
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text("Deductions", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            AmountText(amount = Money(breakdown.totalDeductionsPaise), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = CoralError, masked = hideAmounts, decimals = decimals)
+                                        }
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            Text("Net pay", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            AmountText(amount = Money(breakdown.netPayPaise), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = EmeraldPrimary, masked = hideAmounts, decimals = decimals)
+                                        }
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                OutlinedButton(
+                                    onClick = { showClearPayComponentsDialog = true },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("employee_form_clear_allowances_deductions_btn")
+                                ) {
+                                    Text("Clear allowances and deductions", color = CoralError)
                                 }
                             }
                         }
@@ -983,6 +1175,33 @@ fun EmployeeFormScreen(
                 )
             }
         }
+    }
+
+    if (showClearPayComponentsDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearPayComponentsDialog = false },
+            title = { Text("Clear allowances and deductions?") },
+            text = {
+                Text("This will remove all allowances and deductions for this employee and keep only their base salary.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        allowanceRows.clear()
+                        deductionRows.clear()
+                        showClearPayComponentsDialog = false
+                    },
+                    modifier = Modifier.testTag("employee_form_clear_confirm_btn")
+                ) {
+                    Text("Clear", color = CoralError, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearPayComponentsDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }
 

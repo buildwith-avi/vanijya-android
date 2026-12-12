@@ -375,18 +375,16 @@ fun Gstr2bReconciliationScreen(
             title = "Reconciliation Note",
             subtitle = "${row.supplierName} • ${row.invoiceNumber}",
             bottomBar = {
-                BottomActionBar {
-                    VanijyaButton(
-                        text = "Save Note",
-                        onClick = {
-                            callbacks.onUpdateGstr2bRowAction(row.copy(note = noteInput.trim()), false, false) {
-                                snackbarController.show("Note saved", VanijyaSnackbarType.SUCCESS)
-                                noteTargetRow = null
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+                VanijyaButton(
+                    text = "Save Note",
+                    onClick = {
+                        callbacks.onUpdateGstr2bRowAction(row.copy(note = noteInput.trim()), false, false) {
+                            snackbarController.show("Note saved", VanijyaSnackbarType.SUCCESS)
+                            noteTargetRow = null
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         ) {
             OutlinedTextField(
@@ -411,22 +409,20 @@ fun Gstr2bReconciliationScreen(
             title = "Matching Rules (Editable)",
             subtitle = "Applied when importing GSTR-2B files",
             bottomBar = {
-                BottomActionBar {
-                    VanijyaButton(
-                        text = "Save Rules",
-                        onClick = {
-                            val days = (daysText.toIntOrNull() ?: 7).coerceIn(0, 90)
-                            val tolPaise = ((tolRupeesText.toLongOrNull() ?: 5L).coerceAtLeast(0L)) * 100L
-                            callbacks.onSaveGstSetting(
-                                setting.copy(gstr2bDateWindowDays = days, gstr2bAmountTolerancePaise = tolPaise)
-                            ) {
-                                snackbarController.show("Matching rules saved", VanijyaSnackbarType.SUCCESS)
-                                showToleranceSheet = false
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+                VanijyaButton(
+                    text = "Save Rules",
+                    onClick = {
+                        val days = (daysText.toIntOrNull() ?: 7).coerceIn(0, 90)
+                        val tolPaise = ((tolRupeesText.toLongOrNull() ?: 5L).coerceAtLeast(0L)) * 100L
+                        callbacks.onSaveGstSetting(
+                            setting.copy(gstr2bDateWindowDays = days, gstr2bAmountTolerancePaise = tolPaise)
+                        ) {
+                            snackbarController.show("Matching rules saved", VanijyaSnackbarType.SUCCESS)
+                            showToleranceSheet = false
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -72,6 +72,9 @@ import com.example.core.database.BankEntryEntity
 import com.example.core.database.ChequeEntity
 import com.example.core.designsystem.AmountText
 import com.example.core.designsystem.BottomActionBar
+import com.example.core.designsystem.EqualActionItem
+import com.example.core.designsystem.EqualActionRow
+import com.example.core.designsystem.EqualActionStyle
 import com.example.core.designsystem.FilterBar
 import com.example.core.designsystem.FilterOption
 import com.example.core.designsystem.FilterSheet
@@ -81,6 +84,8 @@ import com.example.core.designsystem.GlassSheet
 import com.example.core.designsystem.GlassSubScreen
 import com.example.core.designsystem.LocalVanijyaSnackbar
 import com.example.core.designsystem.MiniTrendLine
+import com.example.core.designsystem.StatGrid
+import com.example.core.designsystem.StatGridItem
 import com.example.core.designsystem.StatusChip
 import com.example.core.designsystem.VanijyaButton
 import com.example.core.designsystem.VanijyaEmptyState
@@ -155,50 +160,50 @@ fun BankAccountsTab(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp + navBottomPad),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Total Bank Balance Summary Card
+            // 1. Total Bank Balance Summary Card with StatGrid + EqualActionRow
             item {
+                val activeBankCount = snapshots.count { it.account.isActive }
+                val totalBankStr = if (data.hideAmounts) "₹ •••••" else Money(totalActiveBankPaise).formatIndian(decimals = data.decimals)
                 GlassCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("bank_total_summary_card"),
-                    cornerRadius = 26.dp,
+                    cornerRadius = 24.dp,
                     elevated = true,
                     accentTint = PurchaseBlue
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Total Active Bank Balance",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                    StatGrid(
+                        columns = 3,
+                        items = listOf(
+                            StatGridItem("Total bank", totalBankStr, PurchaseBlue, testTag = "bank_stat_total"),
+                            StatGridItem("Active accounts", "$activeBankCount", EmeraldPrimary, testTag = "bank_stat_accounts"),
+                            StatGridItem("Pending cheques", "$pendingChequesCount", AmberSale, testTag = "bank_stat_cheques")
+                        ),
+                        testTag = "bank_summary_stat_grid"
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    EqualActionRow(
+                        actions = listOf(
+                            EqualActionItem(
+                                label = "Add account",
+                                icon = Icons.Default.Add,
+                                onClick = {
+                                    editingAccount = null
+                                    showAddAccountSheet = true
+                                },
+                                style = EqualActionStyle.PRIMARY,
+                                testTag = "bank_add_account_btn"
+                            ),
+                            EqualActionItem(
+                                label = "Transfer",
+                                icon = Icons.Default.SwapHoriz,
+                                onClick = { showTransferSheet = true },
+                                style = EqualActionStyle.OUTLINED,
+                                testTag = "bank_transfer_summary_btn"
                             )
-                            AmountText(
-                                amount = Money(totalActiveBankPaise),
-                                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                decimals = data.decimals,
-                                masked = data.hideAmounts
-                            )
-                            Text(
-                                text = "${snapshots.count { it.account.isActive }} active account(s) • $pendingChequesCount pending cheque(s)",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        VanijyaButton(
-                            text = "Add Account",
-                            onClick = {
-                                editingAccount = null
-                                showAddAccountSheet = true
-                            },
-                            icon = Icons.Default.Add,
-                            testTag = "bank_add_account_btn"
-                        )
-                    }
+                        ),
+                        testTag = "bank_summary_action_row"
+                    )
                 }
             }
 
@@ -1132,24 +1137,22 @@ private fun ChequeRegisterSubScreen(
             title = "Mark Cheque Bounced",
             subtitle = "Reverses invoice settlement & restores party ledger balance",
             bottomBar = {
-                BottomActionBar {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        VanijyaButton("Cancel", { bouncingCheque = null }, isOutlined = true, modifier = Modifier.weight(1f))
-                        VanijyaButton(
-                            text = "Confirm Bounce",
-                            onClick = {
-                                val penaltyPaise = CashBankUiUtils.parseRupeesToPaise(penaltyText)
-                                callbacks.onUpdateChequeStatus(chq.id, "BOUNCED", penaltyPaise, bounceReason.trim())
-                                bouncingCheque = null
-                                snackbar?.show("Cheque #${chq.chequeNumber} marked Bounced & party ledger reversed", VanijyaSnackbarType.WARNING)
-                            },
-                            modifier = Modifier.weight(1f),
-                            testTag = "cheque_bounce_confirm_btn"
-                        )
-                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    VanijyaButton("Cancel", { bouncingCheque = null }, isOutlined = true, modifier = Modifier.weight(1f))
+                    VanijyaButton(
+                        text = "Confirm Bounce",
+                        onClick = {
+                            val penaltyPaise = CashBankUiUtils.parseRupeesToPaise(penaltyText)
+                            callbacks.onUpdateChequeStatus(chq.id, "BOUNCED", penaltyPaise, bounceReason.trim())
+                            bouncingCheque = null
+                            snackbar?.show("Cheque #${chq.chequeNumber} marked Bounced & party ledger reversed", VanijyaSnackbarType.WARNING)
+                        },
+                        modifier = Modifier.weight(1f),
+                        testTag = "cheque_bounce_confirm_btn"
+                    )
                 }
             }
         ) {
@@ -1204,43 +1207,41 @@ private fun BankAccountEditorSheet(
         title = if (existing == null) "Add Bank Account" else "Edit Bank Account",
         subtitle = "Masked account number in lists • Tracks live balance & statements",
         bottomBar = {
-            BottomActionBar {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    VanijyaButton("Cancel", onDismiss, isOutlined = true, modifier = Modifier.weight(1f))
-                    VanijyaButton(
-                        text = "Save Account",
-                        onClick = {
-                            if (accountName.isBlank()) {
-                                errorMsg = "Account name is required."
-                                return@VanijyaButton
-                            }
-                            val now = System.currentTimeMillis()
-                            onSave(
-                                BankAccountEntity(
-                                    id = existing?.id ?: UUID.randomUUID().toString(),
-                                    companyId = companyId,
-                                    accountName = accountName.trim(),
-                                    bankName = bankName.trim().ifBlank { accountName.trim() },
-                                    accountNumber = accountNumber.trim(),
-                                    ifscCode = ifscCode.trim().uppercase(),
-                                    openingBalancePaise = CashBankUiUtils.parseRupeesToPaise(openingText),
-                                    openingDate = existing?.openingDate ?: now,
-                                    upiId = upiId.trim(),
-                                    isDefault = isDefault,
-                                    isActive = isActive,
-                                    notes = notes.trim(),
-                                    createdAt = existing?.createdAt ?: now,
-                                    updatedAt = now
-                                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                VanijyaButton("Cancel", onDismiss, isOutlined = true, modifier = Modifier.weight(1f))
+                VanijyaButton(
+                    text = "Save Account",
+                    onClick = {
+                        if (accountName.isBlank()) {
+                            errorMsg = "Account name is required."
+                            return@VanijyaButton
+                        }
+                        val now = System.currentTimeMillis()
+                        onSave(
+                            BankAccountEntity(
+                                id = existing?.id ?: UUID.randomUUID().toString(),
+                                companyId = companyId,
+                                accountName = accountName.trim(),
+                                bankName = bankName.trim().ifBlank { accountName.trim() },
+                                accountNumber = accountNumber.trim(),
+                                ifscCode = ifscCode.trim().uppercase(),
+                                openingBalancePaise = CashBankUiUtils.parseRupeesToPaise(openingText),
+                                openingDate = existing?.openingDate ?: now,
+                                upiId = upiId.trim(),
+                                isDefault = isDefault,
+                                isActive = isActive,
+                                notes = notes.trim(),
+                                createdAt = existing?.createdAt ?: now,
+                                updatedAt = now
                             )
-                        },
-                        modifier = Modifier.weight(1f),
-                        testTag = "bank_account_save_btn"
-                    )
-                }
+                        )
+                    },
+                    modifier = Modifier.weight(1f),
+                    testTag = "bank_account_save_btn"
+                )
             }
         }
     ) {
@@ -1344,52 +1345,50 @@ private fun BankManualEntrySheet(
         title = action.title,
         subtitle = "Posts directly to selected bank account statement",
         bottomBar = {
-            BottomActionBar {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    VanijyaButton("Cancel", onDismiss, isOutlined = true, modifier = Modifier.weight(1f))
-                    VanijyaButton(
-                        text = "Save ${action.title}",
-                        onClick = {
-                            val acc = accounts.firstOrNull { it.id == selectedAccountId }
-                            val paise = CashBankUiUtils.parseRupeesToPaise(amountText)
-                            if (acc == null) {
-                                errorMsg = "Add an active bank account first."
-                                return@VanijyaButton
-                            }
-                            if (paise <= 0L) {
-                                errorMsg = "Enter a positive amount."
-                                return@VanijyaButton
-                            }
-                            val now = System.currentTimeMillis()
-                            onSave(
-                                BankEntryEntity(
-                                    id = UUID.randomUUID().toString(),
-                                    companyId = companyId,
-                                    bankAccountId = acc.id,
-                                    bankAccountName = acc.accountName,
-                                    entryNumber = referenceNo.ifBlank { "BNK-${(now % 100000L).toString().padStart(5, '0')}" },
-                                    entryDate = now,
-                                    direction = action.direction,
-                                    entryType = action.entryType,
-                                    paymentMode = "BANK",
-                                    amountPaise = paise,
-                                    category = action.defaultCategory,
-                                    sourceType = CashBankConstants.SOURCE_MANUAL,
-                                    referenceNo = referenceNo.trim(),
-                                    note = note.trim().ifBlank { action.title },
-                                    reconciliationStatus = CashBankConstants.RECON_UNCLEARED,
-                                    createdAt = now,
-                                    updatedAt = now
-                                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                VanijyaButton("Cancel", onDismiss, isOutlined = true, modifier = Modifier.weight(1f))
+                VanijyaButton(
+                    text = "Save ${action.title}",
+                    onClick = {
+                        val acc = accounts.firstOrNull { it.id == selectedAccountId }
+                        val paise = CashBankUiUtils.parseRupeesToPaise(amountText)
+                        if (acc == null) {
+                            errorMsg = "Add an active bank account first."
+                            return@VanijyaButton
+                        }
+                        if (paise <= 0L) {
+                            errorMsg = "Enter a positive amount."
+                            return@VanijyaButton
+                        }
+                        val now = System.currentTimeMillis()
+                        onSave(
+                            BankEntryEntity(
+                                id = UUID.randomUUID().toString(),
+                                companyId = companyId,
+                                bankAccountId = acc.id,
+                                bankAccountName = acc.accountName,
+                                entryNumber = referenceNo.ifBlank { "BNK-${(now % 100000L).toString().padStart(5, '0')}" },
+                                entryDate = now,
+                                direction = action.direction,
+                                entryType = action.entryType,
+                                paymentMode = "BANK",
+                                amountPaise = paise,
+                                category = action.defaultCategory,
+                                sourceType = CashBankConstants.SOURCE_MANUAL,
+                                referenceNo = referenceNo.trim(),
+                                note = note.trim().ifBlank { action.title },
+                                reconciliationStatus = CashBankConstants.RECON_UNCLEARED,
+                                createdAt = now,
+                                updatedAt = now
                             )
-                        },
-                        modifier = Modifier.weight(1f),
-                        testTag = "bank_manual_save_btn"
-                    )
-                }
+                        )
+                    },
+                    modifier = Modifier.weight(1f),
+                    testTag = "bank_manual_save_btn"
+                )
             }
         }
     ) {
@@ -1464,33 +1463,31 @@ private fun BankTransferSheet(
         title = "Transfer Between Accounts",
         subtitle = "Bank ↔ Bank or Bank ↔ Cash • Posts both sides atomically in one transaction",
         bottomBar = {
-            BottomActionBar {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    VanijyaButton("Cancel", onDismiss, isOutlined = true, modifier = Modifier.weight(1f))
-                    VanijyaButton(
-                        text = "Transfer Now",
-                        onClick = {
-                            val paise = CashBankUiUtils.parseRupeesToPaise(amountText)
-                            when {
-                                fromId == toId -> errorMsg = "Source and destination must be different."
-                                paise <= 0L -> errorMsg = "Enter a positive transfer amount."
-                                else -> onConfirmTransfer(
-                                    fromId,
-                                    toId,
-                                    paise,
-                                    System.currentTimeMillis(),
-                                    referenceNo.trim(),
-                                    note.trim()
-                                )
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                        testTag = "bank_transfer_save_btn"
-                    )
-                }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                VanijyaButton("Cancel", onDismiss, isOutlined = true, modifier = Modifier.weight(1f))
+                VanijyaButton(
+                    text = "Transfer Now",
+                    onClick = {
+                        val paise = CashBankUiUtils.parseRupeesToPaise(amountText)
+                        when {
+                            fromId == toId -> errorMsg = "Source and destination must be different."
+                            paise <= 0L -> errorMsg = "Enter a positive transfer amount."
+                            else -> onConfirmTransfer(
+                                fromId,
+                                toId,
+                                paise,
+                                System.currentTimeMillis(),
+                                referenceNo.trim(),
+                                note.trim()
+                            )
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    testTag = "bank_transfer_save_btn"
+                )
             }
         }
     ) {

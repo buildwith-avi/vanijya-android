@@ -27,8 +27,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.core.database.EmployeeEntity
+import com.example.core.database.SalaryStructureEntity
 import com.example.core.designsystem.EmptyState
-import com.example.core.designsystem.SegmentedTabs
+import com.example.core.designsystem.EqualSegmentedTabs
 import com.example.core.designsystem.VanijyaSnackbarHost
 import com.example.core.designsystem.VanijyaSnackbarType
 import com.example.core.designsystem.rememberVanijyaSnackbarController
@@ -37,6 +38,7 @@ import com.example.core.model.LocalRolePermissions
 import com.example.core.model.SalaryStructureCalculator
 import com.example.core.model.Step6AConstants
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 /**
  * Step 6A Staff Hub:
@@ -316,6 +318,31 @@ fun StaffFoundationScreen(
                     onMarkDayAttendance = { dk, st, ltId, ci, co, ot, note ->
                         handleMarkAttendanceWithUndo(viewingEmployee.id, dk, st, ltId, ci, co, ot, note)
                     },
+                    onClearAllowancesAndDeductions = { st ->
+                        val empDocs = data.employeeDocuments.filter { !it.isDeleted && it.employeeId == viewingEmployee.id }
+                        val updatedEmp = viewingEmployee.copy(
+                            monthlyGrossPaise = st.basicPayPaise,
+                            monthlyNetPaise = st.basicPayPaise,
+                            updatedAt = System.currentTimeMillis()
+                        )
+                        val cleanStruct = SalaryStructureEntity(
+                            id = UUID.randomUUID().toString(),
+                            companyId = companyId,
+                            employeeId = viewingEmployee.id,
+                            effectiveFromMs = System.currentTimeMillis(),
+                            salaryType = st.salaryType,
+                            basicPayPaise = st.basicPayPaise,
+                            allowancesJson = "[]",
+                            deductionsJson = "[]",
+                            grossPayPaise = st.basicPayPaise,
+                            totalDeductionsPaise = 0L,
+                            netPayPaise = st.basicPayPaise,
+                            notes = "Cleared allowances and deductions"
+                        )
+                        callbacks.onSaveEmployee(updatedEmp, cleanStruct, empDocs) {
+                            snackbar.show("Allowances and deductions cleared", VanijyaSnackbarType.SUCCESS)
+                        }
+                    },
                     activeCompany = data.activeCompany,
                     payrollLines = data.payrollLines,
                     payslips = data.payslips,
@@ -331,7 +358,7 @@ fun StaffFoundationScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp)
+                            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)
                     ) {
                         Text(
                             text = "Staff",
@@ -339,15 +366,16 @@ fun StaffFoundationScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Attendance, employees, payroll & advances",
+                            text = "Attendance, employees, payroll and advances",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(bottom = 10.dp)
                         )
-                        SegmentedTabs(
+                        EqualSegmentedTabs(
                             tabs = listOf("Today", "Employees", "Payroll", "Advances"),
                             selectedIndex = selectedSegment,
-                            onTabSelected = { selectedSegment = it }
+                            onTabSelected = { selectedSegment = it },
+                            testTagPrefix = "staff_segment_tab"
                         )
                     }
 

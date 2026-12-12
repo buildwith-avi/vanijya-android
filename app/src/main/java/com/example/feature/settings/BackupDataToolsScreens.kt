@@ -781,32 +781,30 @@ fun AutoBackupCollapsibleSection(
             title = "Auto-Backup Password",
             subtitle = "Stored encrypted with Android Keystore and never shown again",
             bottomBar = {
-                BottomActionBar {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        VanijyaButton(
-                            text = "Cancel",
-                            isOutlined = true,
-                            onClick = { showPasswordSheet = false },
-                            modifier = Modifier.weight(1f)
-                        )
-                        VanijyaButton(
-                            text = "Save Password",
-                            icon = Icons.Default.Lock,
-                            enabled = valid,
-                            onClick = {
-                                onSavePassword(pw.toCharArray())
-                                pw = ""
-                                confirm = ""
-                                showPasswordSheet = false
-                                snackbar.show("Auto-backup password encrypted in Keystore", VanijyaSnackbarType.SUCCESS)
-                            },
-                            modifier = Modifier.weight(1f),
-                            testTag = "auto_backup_save_pw_btn"
-                        )
-                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    VanijyaButton(
+                        text = "Cancel",
+                        isOutlined = true,
+                        onClick = { showPasswordSheet = false },
+                        modifier = Modifier.weight(1f)
+                    )
+                    VanijyaButton(
+                        text = "Save Password",
+                        icon = Icons.Default.Lock,
+                        enabled = valid,
+                        onClick = {
+                            onSavePassword(pw.toCharArray())
+                            pw = ""
+                            confirm = ""
+                            showPasswordSheet = false
+                            snackbar.show("Auto-backup password encrypted in Keystore", VanijyaSnackbarType.SUCCESS)
+                        },
+                        modifier = Modifier.weight(1f),
+                        testTag = "auto_backup_save_pw_btn"
+                    )
                 }
             }
         ) {
@@ -1130,42 +1128,40 @@ private fun TabularImportPreviewSheet(
         title = if (commitResult != null) "Import Complete" else "Map Columns & Preview",
         subtitle = "${preview.domain.label} • ${preview.sourceFileName}",
         bottomBar = {
-            BottomActionBar {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (commitResult != null) {
-                        if (commitResult.errorCsvFile != null) {
-                            VanijyaButton(
-                                text = "Share Error CSV",
-                                icon = Icons.Default.Share,
-                                isOutlined = true,
-                                onClick = { onShareErrorCsv(commitResult.errorCsvFile) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (commitResult != null) {
+                    if (commitResult.errorCsvFile != null) {
                         VanijyaButton(
-                            text = "Done",
-                            onClick = onDismiss,
-                            modifier = Modifier.weight(1f)
-                        )
-                    } else {
-                        VanijyaButton(
-                            text = "Cancel",
+                            text = "Share Error CSV",
+                            icon = Icons.Default.Share,
                             isOutlined = true,
-                            onClick = onDismiss,
+                            onClick = { onShareErrorCsv(commitResult.errorCsvFile) },
                             modifier = Modifier.weight(1f)
-                        )
-                        VanijyaButton(
-                            text = "Import (${preview.validCount})",
-                            icon = Icons.Default.UploadFile,
-                            enabled = preview.validCount > 0 && (skipInvalidRows || preview.errorCount == 0),
-                            onClick = { onCommit(skipInvalidRows, duplicatePolicy) },
-                            modifier = Modifier.weight(1f),
-                            testTag = "tabular_import_commit_btn"
                         )
                     }
+                    VanijyaButton(
+                        text = "Done",
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f)
+                    )
+                } else {
+                    VanijyaButton(
+                        text = "Cancel",
+                        isOutlined = true,
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f)
+                    )
+                    VanijyaButton(
+                        text = "Import (${preview.validCount})",
+                        icon = Icons.Default.UploadFile,
+                        enabled = preview.validCount > 0 && (skipInvalidRows || preview.errorCount == 0),
+                        onClick = { onCommit(skipInvalidRows, duplicatePolicy) },
+                        modifier = Modifier.weight(1f),
+                        testTag = "tabular_import_commit_btn"
+                    )
                 }
             }
         }
@@ -1462,14 +1458,12 @@ fun VerifyBackupCollapsibleSection(
             title = "Backup File Verified",
             subtitle = r.sourceFileName,
             bottomBar = {
-                BottomActionBar {
-                    VanijyaButton(
-                        text = "Close",
-                        onClick = { report = null },
-                        modifier = Modifier.fillMaxWidth(),
-                        testTag = "verify_result_close_btn"
-                    )
-                }
+                VanijyaButton(
+                    text = "Close",
+                    onClick = { report = null },
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "verify_result_close_btn"
+                )
             }
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1488,7 +1482,7 @@ fun VerifyBackupCollapsibleSection(
                 VerifyRow("Business", r.summary.primaryBusinessName)
                 VerifyRow("Created", r.summary.createdAtLocal)
                 VerifyRow("Encryption", if (r.isEncrypted) "AES-256-GCM (Password verified)" else "Unencrypted")
-                VerifyRow("App / Schema", "v${r.summary.appVersionName} • Schema v${r.summary.dbSchemaVersion}")
+                VerifyRow("App version", "v${r.summary.appVersionName}")
                 VerifyRow("Records", "${r.summary.totalRecords} total (${r.summary.areaCounts.parties} parties, ${r.summary.areaCounts.items} items, ${r.summary.areaCounts.documents} docs)")
                 VerifyRow("Media files", "${r.summary.mediaCount} file(s) • ${VbkBackupEngine.formatBytes(r.summary.mediaTotalBytes)}")
             }

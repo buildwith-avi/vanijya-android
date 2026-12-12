@@ -78,6 +78,49 @@ enum class PdfCopyType(
     }
 }
 
+enum class PdfLogoSize(
+    val displayName: String,
+    val standardPt: Float,
+    val compactPt: Float,
+    val reportPt: Float
+) {
+    SMALL("Small", 32f, 24f, 28f),
+    MEDIUM("Medium", 44f, 32f, 36f),
+    LARGE("Large", 56f, 40f, 44f)
+}
+
+enum class PdfReportGroup(val key: String, val displayName: String) {
+    SALES_BILLING("sales_billing", "Sales & Billing Reports"),
+    FINANCIAL_ACCOUNTING("financial_accounting", "Financial & Ledger Statements"),
+    STOCK_INVENTORY("stock_inventory", "Stock & Inventory Reports"),
+    CASH_EXPENSE("cash_expense", "Cash & Expense Reports"),
+    GST_TAX("gst_tax", "GST & Tax Reports"),
+    STAFF_PAYROLL("staff_payroll", "Staff & Payroll Reports");
+
+    companion object {
+        fun resolveForReportId(reportId: String): PdfReportGroup {
+            val id = reportId.lowercase()
+            return when {
+                id.contains("gst") || id.contains("hsn") || id.contains("itr") ||
+                    id.contains("tax") || id.contains("tds") || id.contains("eway") ||
+                    id.contains("einvoice") || id.contains("rcm") || id.contains("itc") -> GST_TAX
+                id.contains("staff") || id.contains("payroll") || id.contains("attendance") ||
+                    id.contains("salary") || id.contains("payslip") || id.contains("pf_") ||
+                    id.contains("esi_") -> STAFF_PAYROLL
+                id.contains("stock") || id.contains("item") || id.contains("inventory") ||
+                    id.contains("batch") || id.contains("expiry") || id.contains("godown") ||
+                    id.contains("low_stock") -> STOCK_INVENTORY
+                id.contains("cash") || id.contains("expense") || id.contains("bank") ||
+                    id.contains("cheque") || id.contains("daybook") -> CASH_EXPENSE
+                id.contains("profit") || id.contains("balance_sheet") || id.contains("trial") ||
+                    id.contains("ledger") || id.contains("statement") || id.contains("receivable") ||
+                    id.contains("payable") || id.contains("aging") || id.contains("party") -> FINANCIAL_ACCOUNTING
+                else -> SALES_BILLING
+            }
+        }
+    }
+}
+
 data class PdfPrintSettings(
     val templateByDocType: Map<String, PdfTemplate> = defaultTemplateMap(),
     val accentColor: PdfAccentColor = PdfAccentColor.INDIGO,
@@ -91,6 +134,11 @@ data class PdfPrintSettings(
     val showEinvoiceBlock: Boolean = true,
     val showLogo: Boolean = true,
     val showSignature: Boolean = true,
+    val logoSize: PdfLogoSize = PdfLogoSize.MEDIUM,
+    val showLogoByDocType: Map<String, Boolean> = emptyMap(),
+    val showSignatureByDocType: Map<String, Boolean> = emptyMap(),
+    val showLogoOnThermalReceipt: Boolean = false,
+    val showSignatureByReportGroup: Map<String, Boolean> = emptyMap(),
     val showUpiQr: Boolean = true,
     val showBankDetails: Boolean = true,
     val hidePricesOnChallan: Boolean = false,
@@ -120,6 +168,18 @@ data class PdfPrintSettings(
 
     fun effectiveAccentColorFor(docType: String): Int =
         if (blackAndWhitePrint) Color.rgb(20, 20, 20) else accentColorFor(docType).colorInt
+
+    fun shouldShowLogoFor(docType: String): Boolean =
+        showLogo && (showLogoByDocType[docType] ?: true)
+
+    fun shouldShowSignatureFor(docType: String): Boolean =
+        showSignature && (showSignatureByDocType[docType] ?: true)
+
+    fun shouldShowSignatureForReportGroup(group: PdfReportGroup): Boolean =
+        showSignature && (showSignatureByReportGroup[group.key] ?: false)
+
+    fun shouldShowSignatureForReport(reportId: String): Boolean =
+        shouldShowSignatureForReportGroup(PdfReportGroup.resolveForReportId(reportId))
 
     fun termsFor(docType: String): String {
         val custom = termsByDocType[docType]?.trim().orEmpty()
@@ -177,6 +237,17 @@ data class PdfPrintSettings(
         put("showEinvoiceBlock", showEinvoiceBlock)
         put("showLogo", showLogo)
         put("showSignature", showSignature)
+        put("logoSize", logoSize.name)
+        put("showLogoByDocType", org.json.JSONObject().apply {
+            showLogoByDocType.forEach { (k, v) -> put(k, v) }
+        })
+        put("showSignatureByDocType", org.json.JSONObject().apply {
+            showSignatureByDocType.forEach { (k, v) -> put(k, v) }
+        })
+        put("showLogoOnThermalReceipt", showLogoOnThermalReceipt)
+        put("showSignatureByReportGroup", org.json.JSONObject().apply {
+            showSignatureByReportGroup.forEach { (k, v) -> put(k, v) }
+        })
         put("showUpiQr", showUpiQr)
         put("showBankDetails", showBankDetails)
         put("hidePricesOnChallan", hidePricesOnChallan)
@@ -207,6 +278,18 @@ data class PdfPrintSettings(
         const val DOC_TYPE_EXPENSE = "EXPENSE_VOUCHER"
         const val DOC_TYPE_CASH_IN = "CASH_IN_VOUCHER"
         const val DOC_TYPE_CASH_OUT = "CASH_OUT_VOUCHER"
+        const val DOC_TYPE_PAYSLIP = "PAYSLIP"
+
+        private fun parseBooleanMap(obj: org.json.JSONObject?): Map<String, Boolean> {
+            if (obj == null) return emptyMap()
+            val out = LinkedHashMap<String, Boolean>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                out[k] = obj.optBoolean(k, true)
+            }
+            return out
+        }
 
         fun fromJsonString(raw: String?, fallbackShowVanijyaFooter: Boolean = true): PdfPrintSettings {
             if (raw.isNullOrBlank()) return PdfPrintSettings(showVanijyaFooter = fallbackShowVanijyaFooter)
@@ -237,6 +320,12 @@ data class PdfPrintSettings(
                     showEinvoiceBlock = j.optBoolean("showEinvoiceBlock", def.showEinvoiceBlock),
                     showLogo = j.optBoolean("showLogo", def.showLogo),
                     showSignature = j.optBoolean("showSignature", def.showSignature),
+                    logoSize = runCatching { PdfLogoSize.valueOf(j.optString("logoSize", def.logoSize.name)) }
+                        .getOrDefault(def.logoSize),
+                    showLogoByDocType = parseBooleanMap(j.optJSONObject("showLogoByDocType")),
+                    showSignatureByDocType = parseBooleanMap(j.optJSONObject("showSignatureByDocType")),
+                    showLogoOnThermalReceipt = j.optBoolean("showLogoOnThermalReceipt", def.showLogoOnThermalReceipt),
+                    showSignatureByReportGroup = parseBooleanMap(j.optJSONObject("showSignatureByReportGroup")),
                     showUpiQr = j.optBoolean("showUpiQr", def.showUpiQr),
                     showBankDetails = j.optBoolean("showBankDetails", def.showBankDetails),
                     hidePricesOnChallan = j.optBoolean("hidePricesOnChallan", def.hidePricesOnChallan),

@@ -15,6 +15,12 @@ import com.example.core.model.StockAlertNotificationHelper
 import com.example.core.model.StockAlertScheduler
 import com.example.feature.settings.HowBackupWorksHelpCard
 import com.example.feature.settings.SharedRestoreFlowModalHost
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,10 +40,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
@@ -112,6 +120,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -177,16 +186,19 @@ import com.example.core.designsystem.FloatingGlassNavBar
 import com.example.core.designsystem.LocalHasBottomNavBar
 import com.example.core.designsystem.LocalVanijyaSnackbar
 import com.example.core.designsystem.VanijyaSnackbarHost
+import com.example.core.designsystem.rememberReduceMotionEnabled
 import com.example.core.designsystem.rememberVanijyaSnackbarController
 import com.example.core.designsystem.vanijyaEffectiveBottomPadding
 import com.example.core.designsystem.vanijyaHorizontalBarInsets
 import com.example.core.designsystem.GlassBackgroundBox
 import com.example.core.designsystem.GlassCard
+import com.example.core.designsystem.GlassCardFlat
 import com.example.core.designsystem.GlassNavDestination
 import com.example.core.designsystem.GlassSheet
 import com.example.core.designsystem.SectionHeader
 import com.example.core.designsystem.VanijyaButton
 import com.example.core.designsystem.VanijyaVectorLogoMark
+import com.example.core.designsystem.friendlyGstModeLabel
 import com.example.core.designsystem.vanijyaTextFieldColors
 import com.example.core.database.GlobalDbSearchHits
 import com.example.core.database.RecentSearchEntity
@@ -254,6 +266,7 @@ import com.example.ui.theme.GoldPrimary
 import com.example.ui.theme.IndigoDeep
 import com.example.ui.theme.LocalVanijyaGlass
 import com.example.ui.theme.PurchaseBlue
+import com.example.ui.theme.StatusGoldTextLight
 import com.example.ui.theme.VioletPrimary
 
 data class MoreMenuItem(
@@ -321,6 +334,9 @@ fun VanijyaMainShell(
     onUpdateReduceGlassEffects: (Boolean) -> Unit = {},
     onUpdateLanguage: (String) -> Unit,
     onUpdateAutoLock: (AutoLockTimeout) -> Unit,
+    onSetAppLockEnabled: (Boolean) -> Unit = {},
+    onCreatePinAndEnableAppLock: (String, Boolean, (Boolean, String) -> Unit) -> Unit = { _, _, cb -> cb(true, "App lock turned on") },
+    onDismissAppLockTip: () -> Unit = {},
     onUpdateHideAmounts: (Boolean) -> Unit,
     onUpdateBlockScreenshots: (Boolean) -> Unit,
     onUpdateBiometricEnabled: (Boolean) -> Unit,
@@ -489,7 +505,7 @@ fun VanijyaMainShell(
     }
 
     val mainTabRoutes = remember {
-        billingRoutes + stockRoutes + setOf("home", "parties", "parties_add", "staff", "payroll", "reports")
+        billingRoutes + stockRoutes + setOf("home", "parties", "parties_add", "staff", "payroll")
     }
 
     val pdfPreviewHost = remember { PdfPreviewOverlayHost() }
@@ -980,25 +996,25 @@ fun VanijyaMainShell(
         ) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val isTabletOrExpanded = maxWidth >= 600.dp
-                // Remove the floating bottom tab bar from Settings, full-screen hubs, search, and tools
+                val density = LocalDensity.current
+                val isImeVisible = WindowInsets.ime.getBottom(density) > 0
+                // Show floating bottom bar + centre Search button ONLY on the 5 main tab screens,
+                // hidden on Reports/GST/Tax/Settings/Tools/Search, full-screen editors, PDF preview, and when keyboard is open.
                 val showFloatingBottomBar = !isTabletOrExpanded &&
                     !isAnyFullScreenEditorOpen &&
+                    !isImeVisible &&
                     pdfPreviewHost.activeRequest == null &&
-                    currentRoute != "settings" &&
-                    currentRoute !in setOf(
-                        "cash", "expenses", "expenses_new", "loans", "tax_itr",
-                        "global_search", "tools", "barcode_labels", "digital_catalogue"
-                    )
+                    currentRoute in mainTabRoutes
 
                 CompositionLocalProvider(LocalHasBottomNavBar provides showFloatingBottomBar) {
+                    val rootTopInsets = WindowInsets.statusBars
+                        .union(WindowInsets.displayCutout)
+                        .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
-                            .windowInsetsPadding(
-                                WindowInsets.statusBars
-                                    .union(WindowInsets.displayCutout)
-                                    .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
-                            )
+                            .windowInsetsPadding(rootTopInsets)
+                            .consumeWindowInsets(rootTopInsets)
                     ) {
                     if (isTabletOrExpanded && !isAnyFullScreenEditorOpen) {
                         NavigationRail(
@@ -1038,20 +1054,24 @@ fun VanijyaMainShell(
 
                 Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                     Column(modifier = Modifier.fillMaxSize()) {
-                        // Every main tab has a top app bar with: screen title, active user/role, search & chart icons (Dashboard), gear icon (Settings), notification bell, and profile avatar
+                        // Clean compact top bar across all 5 main tabs: logo + "Vanijya" + firm/role subtitle on left;
+                        // ONLY 4 round 40dp glass icons (eye, settings gear, notification bell, avatar) with 6dp gaps on right.
                         if (currentRoute in mainTabRoutes && !isAnyFullScreenEditorOpen) {
+                            val topBarSubtitle = if (currentRoute == "home") {
+                                activeCompany?.businessName?.takeIf { it.isNotBlank() }
+                                    ?: activeRolePerms.displayRoleLabel
+                            } else {
+                                activeRolePerms.displayRoleLabel
+                            }
                             VanijyaMainTopBar(
-                                title = currentTopBarTitle,
-                                showBrandMark = currentRoute == "home",
+                                subtitle = topBarSubtitle,
                                 hideAmounts = prefs.hideAmounts,
                                 activeUserName = prefs.activeUserName,
-                                activeRoleLabel = activeRolePerms.displayRoleLabel,
-                                canViewReports = activeRolePerms.canView(AppModule.REPORTS),
-                                canAccessSettings = activeRolePerms.canAccessSettings,
                                 onToggleHideAmounts = onToggleHideAmounts,
-                                onOpenSearch = { navigateToRoute(VanijyaDeepLinks.GLOBAL_SEARCH) },
-                                onOpenReports = { navigateToRoute("reports") },
-                                onOpenSettings = { navigateToRoute("settings") },
+                                onOpenSettings = {
+                                    pendingSettingsDestinationName = null
+                                    navigateToRoute("settings")
+                                },
                                 onOpenNotifications = { showNotificationsSheet = true },
                                 onOpenAvatarSheet = { showProfileAvatarSheet = true }
                             )
@@ -1071,6 +1091,7 @@ fun VanijyaMainShell(
                                         recentAuditLogs = recentAuditLogs,
                                         onToggleHideAmounts = onToggleHideAmounts,
                                         onLockNow = onLockNow,
+                                        onDismissAppLockTip = onDismissAppLockTip,
                                         onSwitchCompany = onSwitchCompany,
                                         onCreateAdditionalCompany = onCreateAdditionalCompany,
                                         onSwitchUserByPin = onSwitchUserByPin,
@@ -1527,6 +1548,8 @@ fun VanijyaMainShell(
                                             onChangePin = onChangePin,
                                             onUpdateBiometricEnabled = onUpdateBiometricEnabled,
                                             onUpdateAutoLock = onUpdateAutoLock,
+                                            onSetAppLockEnabled = onSetAppLockEnabled,
+                                            onCreatePinAndEnableAppLock = onCreatePinAndEnableAppLock,
                                             onUpdateHideAmounts = onUpdateHideAmounts,
                                             onUpdateBlockScreenshots = onUpdateBlockScreenshots,
                                             onUpdateHideWidgetsOnLock = step9BProps.onUpdateHideWidgetsOnLock,
@@ -1870,26 +1893,25 @@ fun VanijyaMainShell(
                         }
                     }
 
-                    // Floating Pill-Shaped Glass Bottom Navigation Bar on compact phones (hidden on full-screen editors)
-                    if (showFloatingBottomBar) {
-                        val navBarBottomPad = vanijyaEffectiveBottomPadding(
-                            includeIme = false,
-                            extraBottom = 10.dp,
-                            minSystemInset = 16.dp
-                        )
+                    // Floating Pill-Shaped Glass Bottom Navigation Bar + Raised 56dp Centre Search Button
+                    val reduceMotion = rememberReduceMotionEnabled()
+                    val navBarBottomPad = vanijyaEffectiveBottomPadding(
+                        includeIme = false,
+                        extraBottom = 10.dp,
+                        minSystemInset = 16.dp
+                    )
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = showFloatingBottomBar,
+                        enter = if (reduceMotion) fadeIn(tween(0)) else fadeIn(tween(180)) + slideInVertically(tween(200)) { it / 2 },
+                        exit = if (reduceMotion) fadeOut(tween(0)) else fadeOut(tween(150)) + slideOutVertically(tween(180)) { it / 2 },
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    ) {
                         FloatingGlassNavBar(
                             destinations = navDestinations,
                             currentRoute = currentRoute,
                             onSelectRoute = { route -> navigateToTab(route) },
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .windowInsetsPadding(vanijyaHorizontalBarInsets())
-                                .padding(
-                                    start = 14.dp,
-                                    end = 14.dp,
-                                    top = 8.dp,
-                                    bottom = navBarBottomPad
-                                )
+                            onOpenSearch = { navigateToRoute(VanijyaDeepLinks.GLOBAL_SEARCH) },
+                            bottomPadding = navBarBottomPad
                         )
                     }
 
@@ -1904,6 +1926,14 @@ fun VanijyaMainShell(
 
             // Full-screen Activity-window PDF Preview destination (replaces separate Dialog window)
             pdfPreviewHost.activeRequest?.let { req ->
+                val missingLogo = prefs.pdfPrintSettings.showLogo && activeCompany?.logoUri.isNullOrBlank()
+                val missingSig = prefs.pdfPrintSettings.showSignature && activeCompany?.signatureUri.isNullOrBlank()
+                val brandingPrompt = when {
+                    missingLogo && missingSig -> "Add your logo and signature"
+                    missingLogo -> "Add your logo"
+                    missingSig -> "Add your signature"
+                    else -> req.brandingPromptText
+                }
                 ZoomablePdfPreviewScreen(
                     pdfFile = req.pdfFile,
                     title = req.title,
@@ -1921,7 +1951,14 @@ fun VanijyaMainShell(
                     defaultShareMode = req.defaultShareMode,
                     onShareAsImage = req.onShareAsImage,
                     onThermalPrint = req.onThermalPrint,
-                    renderVersion = req.renderVersion
+                    renderVersion = req.renderVersion,
+                    showAddBrandingPrompt = req.showAddBrandingPrompt || missingLogo || missingSig,
+                    brandingPromptText = brandingPrompt,
+                    onOpenBrandingSetup = req.onOpenBrandingSetup ?: {
+                        pdfPreviewHost.clearAll()
+                        pendingSettingsDestinationName = SettingsDestination.BUSINESS_PROFILE.name
+                        navigateToRoute("settings")
+                    }
                 )
             }
         }
@@ -1977,7 +2014,7 @@ fun VanijyaMainShell(
         GlassSheet(
             onDismissRequest = { showNotificationsSheet = false },
             title = "Notifications & Reminders",
-            subtitle = "100% on-device alerts computed from your local SQLCipher database"
+            subtitle = "100% on-device alerts from your saved business records"
         ) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notifPermissionGranted) {
                 VanijyaButton(
@@ -2198,7 +2235,7 @@ fun VanijyaMainShell(
                 }
             }
             if (visibleNotifications.isEmpty()) {
-                GlassCard(
+                GlassCardFlat(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 18.dp,
                     contentPadding = PaddingValues(14.dp)
@@ -2217,7 +2254,7 @@ fun VanijyaMainShell(
             } else {
                 visibleNotifications.forEach { (title, desc, meta) ->
                     val (accent, route) = meta
-                    GlassCard(
+                    GlassCardFlat(
                         modifier = Modifier.fillMaxWidth(),
                         cornerRadius = 20.dp,
                         accentTint = accent,
@@ -2285,17 +2322,13 @@ fun VanijyaMainShell(
             subtitle = "$firmName • ${activeCompany?.stateName ?: "Maharashtra"}"
         ) {
             val avatarActions = buildList {
+                if (activeRolePerms.canAccessSettings) {
+                    add(Triple("Profile & Firm", Icons.Default.Badge, "profile_firm"))
+                }
                 add(Triple(stringResource(R.string.avatar_switch_firm), Icons.Default.Business, "switch_firm"))
                 add(Triple(stringResource(R.string.avatar_switch_user), Icons.Default.SwitchAccount, "switch_user"))
-                add(Triple("Business Tools", Icons.Default.Calculate, "tools"))
                 if (activeRolePerms.canView(AppModule.REPORTS)) {
                     add(Triple(stringResource(R.string.nav_reports), Icons.Default.Assessment, "reports"))
-                }
-                if (activeRolePerms.canView(AppModule.GST)) {
-                    add(Triple(stringResource(R.string.more_gst), Icons.Default.Percent, "gst"))
-                }
-                if (activeRolePerms.canView(AppModule.REPORTS) || activeRolePerms.canView(AppModule.GST)) {
-                    add(Triple("Tax and ITR", Icons.Default.AccountBalance, "tax_itr"))
                 }
                 if (activeRolePerms.canAccessSettings) {
                     add(Triple(stringResource(R.string.avatar_settings), Icons.Default.Settings, "settings"))
@@ -2303,7 +2336,16 @@ fun VanijyaMainShell(
                 if (activeRolePerms.canAccessBackup) {
                     add(Triple(stringResource(R.string.avatar_backup_restore), Icons.Default.Backup, "backup"))
                 }
-                add(Triple(stringResource(R.string.avatar_lock_now), Icons.Default.Lock, "lock"))
+                add(Triple("Business Tools", Icons.Default.Calculate, "tools"))
+                if (activeRolePerms.canView(AppModule.GST)) {
+                    add(Triple(stringResource(R.string.more_gst), Icons.Default.Percent, "gst"))
+                }
+                if (activeRolePerms.canView(AppModule.REPORTS) || activeRolePerms.canView(AppModule.GST)) {
+                    add(Triple("Tax and ITR", Icons.Default.AccountBalance, "tax_itr"))
+                }
+                if (prefs.appLockEnabled) {
+                    add(Triple(stringResource(R.string.avatar_lock_now), Icons.Default.Lock, "lock"))
+                }
                 add(Triple(stringResource(R.string.avatar_help), Icons.AutoMirrored.Filled.HelpOutline, "help"))
                 add(Triple(stringResource(R.string.avatar_about), Icons.Default.Info, "about"))
             }
@@ -2311,7 +2353,7 @@ fun VanijyaMainShell(
             avatarActions.forEach { (label, icon, actionKey) ->
                 val isLock = actionKey == "lock"
                 val accent = if (isLock) CoralError else MaterialTheme.colorScheme.primary
-                GlassCard(
+                GlassCardFlat(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("avatar_menu_$actionKey"),
@@ -2320,6 +2362,10 @@ fun VanijyaMainShell(
                     onClick = {
                         showProfileAvatarSheet = false
                         when (actionKey) {
+                            "profile_firm" -> {
+                                pendingSettingsDestinationName = SettingsDestination.BUSINESS_PROFILE.name
+                                navigateToRoute("settings")
+                            }
                             "switch_firm" -> showSwitchFirmSheet = true
                             "switch_user" -> showSwitchUserPinDialog = true
                             "tools" -> navigateToRoute(VanijyaDeepLinks.TOOLS)
@@ -2393,12 +2439,12 @@ fun VanijyaMainShell(
     if (showSwitchFirmSheet) {
         GlassSheet(
             onDismissRequest = { showSwitchFirmSheet = false },
-            title = stringResource(R.string.avatar_switch_firm),
-            subtitle = "Each firm is isolated by company_id inside your encrypted SQLCipher database."
+            title = "Switch firm",
+            subtitle = "Each firm keeps its own separate data"
         ) {
             companies.forEach { company ->
                 val isSelected = company.id == activeCompany?.id
-                GlassCard(
+                GlassCardFlat(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 20.dp,
                     accentTint = if (isSelected) EmeraldPrimary else null,
@@ -2413,14 +2459,14 @@ fun VanijyaMainShell(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = company.businessName,
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "${company.stateName} • ${company.gstMode}",
+                                text = "${company.stateName} • ${friendlyGstModeLabel(company.gstMode)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -2437,7 +2483,7 @@ fun VanijyaMainShell(
             }
             Spacer(modifier = Modifier.height(4.dp))
             VanijyaButton(
-                text = "Add Another Firm (New Partition)",
+                text = "Add another firm",
                 icon = Icons.Default.AddBusiness,
                 onClick = {
                     showSwitchFirmSheet = false
@@ -2466,7 +2512,7 @@ fun VanijyaMainShell(
             title = "Vanijya Offline Help & Guide",
             subtitle = "100% On-Device Business Management"
         ) {
-            GlassCard(cornerRadius = 20.dp) {
+            GlassCardFlat(cornerRadius = 20.dp) {
                 Text(
                     text = "Quick Navigation Guide",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
@@ -2506,7 +2552,7 @@ fun VanijyaMainShell(
             title = "About Vanijya v1.0.0",
             subtitle = stringResource(R.string.settings_works_offline)
         ) {
-            GlassCard(cornerRadius = 20.dp) {
+            GlassCardFlat(cornerRadius = 20.dp) {
                 Text(
                     text = stringResource(R.string.badge_offline_encrypted),
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
@@ -2563,7 +2609,7 @@ fun VanijyaMainShell(
             textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             title = {
                 Text(
-                    text = "Create New Firm Partition",
+                    text = "Add another firm",
                     color = MaterialTheme.colorScheme.onSurface
                 )
             },
@@ -2686,219 +2732,169 @@ fun VanijyaMainShell(
 }
 
 /**
- * Shared Top App Bar rendered across all 5 main tabs (Dashboard, Billing, Parties, Staff, Reports).
- * Contains: screen title (plus brand mark on Dashboard), gear icon (Settings), notification bell, and profile avatar.
+ * Shared Top App Bar rendered across all 5 main tabs (Dashboard, Billing, Parties, Staff, Stock).
+ * Single clean row: logo + "Vanijya" + compact firm/role subtitle on left (never cuts off "Vanijya");
+ * ONLY four 40dp glass circle icon buttons with 6dp gaps on right: hide-amounts eye, Settings gear,
+ * notification bell with badge, and profile avatar.
  */
 @Composable
 private fun VanijyaMainTopBar(
-    title: String,
-    showBrandMark: Boolean,
+    subtitle: String,
     hideAmounts: Boolean,
     activeUserName: String,
-    activeRoleLabel: String = "Owner",
-    canViewReports: Boolean = true,
-    canAccessSettings: Boolean = true,
     onToggleHideAmounts: () -> Unit,
-    onOpenSearch: () -> Unit = {},
-    onOpenReports: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenAvatarSheet: () -> Unit
 ) {
     val glass = LocalVanijyaGlass.current
-    Row(
+    val bellTint = if (glass.isDark) GoldPrimary else StatusGoldTextLight
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 10.dp)
-            .testTag("vanijya_main_top_bar"),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+            .testTag("vanijya_main_top_bar")
     ) {
+        val showSubtitle = maxWidth >= 300.dp && subtitle.isNotBlank()
         Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            if (showBrandMark) {
-                VanijyaVectorLogoMark(size = 34.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("top_bar_brand_block")
+            ) {
+                VanijyaVectorLogoMark(size = 28.dp)
                 Spacer(modifier = Modifier.width(8.dp))
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = stringResource(R.string.app_name),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            softWrap = false,
+                            overflow = TextOverflow.Clip,
+                            modifier = Modifier.testTag("top_bar_brand_title")
                         )
-                        Spacer(modifier = Modifier.width(5.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Box(
                             modifier = Modifier
-                                .size(6.dp)
+                                .size(5.dp)
                                 .clip(CircleShape)
                                 .background(GoldPrimary)
                         )
                     }
-                    Text(
-                        text = "$activeUserName • $activeRoleLabel",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("top_bar_active_user_chip")
-                    )
-                }
-            } else {
-                VanijyaVectorLogoMark(size = 30.dp)
-                Spacer(modifier = Modifier.width(8.dp))
-                Column {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "$activeUserName • $activeRoleLabel",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("top_bar_active_user_chip")
-                    )
-                }
-            }
-        }
-
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Global Search Icon (Dashboard top bar)
-            if (showBrandMark) {
-                IconButton(
-                    onClick = onOpenSearch,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(glass.pillFill)
-                        .border(1.dp, glass.borderGradientStart, CircleShape)
-                        .testTag("dashboard_top_bar_search_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = "Global Search",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(19.dp)
-                    )
+                    if (showSubtitle) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("top_bar_active_user_chip")
+                        )
+                    }
                 }
             }
 
-            // Hide / Show Amounts quick button
-            IconButton(
-                onClick = onToggleHideAmounts,
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(glass.pillFill)
-                    .border(1.dp, glass.borderGradientStart, CircleShape)
-                    .testTag("toggle_hide_amounts_btn")
+            // ONLY 4 round 40dp glass circle icon buttons with 6dp gaps: Eye, Settings Gear, Bell, Avatar
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.testTag("top_bar_actions_row")
             ) {
-                Icon(
-                    imageVector = if (hideAmounts) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                    contentDescription = if (hideAmounts) "Show Amounts" else "Hide Amounts",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-
-            // Dashboard Top Bar Chart Icon for Reports
-            if (showBrandMark && canViewReports) {
-                IconButton(
-                    onClick = onOpenReports,
+                // 1. Hide / Show Amounts quick button
+                Box(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
                         .background(glass.pillFill)
                         .border(1.dp, glass.borderGradientStart, CircleShape)
-                        .testTag("dashboard_top_bar_reports_btn")
+                        .clickable(onClick = onToggleHideAmounts)
+                        .testTag("toggle_hide_amounts_btn"),
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Assessment,
-                        contentDescription = stringResource(R.string.nav_reports),
-                        tint = VioletPrimary,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-            }
-
-            // Settings Gear Icon (role-gated)
-            if (canAccessSettings) {
-                IconButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(glass.pillFill)
-                        .border(1.dp, glass.borderGradientStart, CircleShape)
-                        .testTag("home_top_bar_settings_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Settings,
-                        contentDescription = stringResource(R.string.nav_settings),
+                        imageVector = if (hideAmounts) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                        contentDescription = if (hideAmounts) "Show Amounts" else "Hide Amounts",
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(19.dp)
                     )
                 }
-            }
 
-            // Notification Bell (due payments, low stock, expiry, backup reminder)
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(glass.pillFill)
-                    .border(1.dp, glass.borderGradientStart, CircleShape)
-                    .clickable(onClick = onOpenNotifications)
-                    .testTag("dashboard_notification_bell"),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Notifications,
-                    contentDescription = "Notifications & Alerts",
-                    tint = GoldPrimary,
-                    modifier = Modifier.size(19.dp)
-                )
+                // 2. Settings Gear button
                 Box(
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 7.dp, end = 7.dp)
-                        .size(8.dp)
+                        .size(40.dp)
                         .clip(CircleShape)
-                        .background(CoralError)
-                )
-            }
-
-            // Profile Avatar
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(VioletPrimary, EmeraldPrimary)
-                        )
+                        .background(glass.pillFill)
+                        .border(1.dp, glass.borderGradientStart, CircleShape)
+                        .clickable(onClick = onOpenSettings)
+                        .testTag("top_bar_settings_btn"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = stringResource(R.string.avatar_settings),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(19.dp)
                     )
-                    .border(1.dp, glass.borderGradientStart, CircleShape)
-                    .clickable(onClick = onOpenAvatarSheet)
-                    .testTag("dashboard_profile_avatar"),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = activeUserName.take(2).uppercase(),
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = BrandOnDarkSurface
-                )
+                }
+
+                // 3. Notification Bell with badge
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(glass.pillFill)
+                        .border(1.dp, glass.borderGradientStart, CircleShape)
+                        .clickable(onClick = onOpenNotifications)
+                        .testTag("dashboard_notification_bell"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Notifications,
+                        contentDescription = "Notifications & Alerts",
+                        tint = bellTint,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 7.dp, end = 7.dp)
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(CoralError)
+                    )
+                }
+
+                // 4. Profile Avatar (opens menu including Reports, Switch Firm, Backup, Lock, Help, About)
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(VioletPrimary, EmeraldPrimary)
+                            )
+                        )
+                        .border(1.dp, glass.borderGradientStart, CircleShape)
+                        .clickable(onClick = onOpenAvatarSheet)
+                        .testTag("dashboard_profile_avatar"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = activeUserName.take(2).uppercase(),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = BrandOnDarkSurface,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
         }
     }

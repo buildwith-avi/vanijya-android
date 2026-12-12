@@ -21,6 +21,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.Percent
+import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -42,14 +46,19 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.core.designsystem.EqualSegmentedTabs
 import com.example.core.designsystem.GlassBackgroundBox
 import com.example.core.designsystem.GlassCard
-import com.example.core.designsystem.SegmentedTabs
+import com.example.core.designsystem.ToolGrid
+import com.example.core.designsystem.ToolGridItem
 import com.example.core.designsystem.dismissKeyboardOnTapOutside
 import com.example.core.designsystem.vanijyaFilterChipColors
 import com.example.core.designsystem.vanijyaTextFieldColors
 import com.example.core.model.Money
+import com.example.ui.theme.AmberSale
 import com.example.ui.theme.EmeraldPrimary
+import com.example.ui.theme.PurchaseBlue
+import com.example.ui.theme.VioletPrimary
 import java.util.Locale
 import kotlin.math.roundToLong
 
@@ -103,11 +112,10 @@ fun BusinessToolsScreen(
                 }
             }
 
-            SegmentedTabs(
+            EqualSegmentedTabs(
                 tabs = tabs,
                 selectedIndex = selectedTab,
                 onTabSelected = { selectedTab = it },
-                scrollable = true,
                 testTagPrefix = "tools_tab",
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
             )
@@ -117,6 +125,18 @@ fun BusinessToolsScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                item(key = "tools_quick_grid") {
+                    ToolGrid(
+                        columns = 4,
+                        items = listOf(
+                            ToolGridItem("GST Calc", Icons.Default.Percent, EmeraldPrimary, { selectedTab = 0 }, testTag = "tools_tile_gst"),
+                            ToolGridItem("Units", Icons.Default.Straighten, PurchaseBlue, { selectedTab = 1 }, testTag = "tools_tile_units"),
+                            ToolGridItem("EMI Calc", Icons.Default.AccountBalance, VioletPrimary, { selectedTab = 2 }, testTag = "tools_tile_emi"),
+                            ToolGridItem("Margin", Icons.Default.Calculate, AmberSale, { selectedTab = 3 }, testTag = "tools_tile_margin")
+                        ),
+                        testTag = "business_tools_grid"
+                    )
+                }
                 item(key = "active_tool_$selectedTab") {
                     when (selectedTab) {
                         0 -> GstCalculatorCard(decimals = decimals)

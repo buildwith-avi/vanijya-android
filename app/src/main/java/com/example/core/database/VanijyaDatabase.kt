@@ -120,9 +120,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PartyFtsEntity::class,
         ItemFtsEntity::class,
         TxnFtsEntity::class,
-        PartyNoteEntity::class
+        PartyNoteEntity::class,
+        // Firm Lifecycle Activity Log (1)
+        FirmActivityLogEntity::class
     ],
-    version = 18,
+    version = 19,
     exportSchema = true
 )
 abstract class VanijyaDatabase : RoomDatabase() {
@@ -143,7 +145,35 @@ abstract class VanijyaDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME = "vanijya_encrypted_v1.db"
-        const val CURRENT_SCHEMA_VERSION = 18
+        const val CURRENT_SCHEMA_VERSION = 19
+
+        /**
+         * Explicit non-destructive Room migration from v18 to v19.
+         * Adds authorised signatory metadata (`signatory_name`, `signatory_designation`) and
+         * 30-day soft-delete timestamp (`deleted_at_ms`) on `company`, plus the minimal global
+         * `firm_activity_log` table.
+         */
+        val MIGRATION_18_19 = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `company` ADD COLUMN `signatory_name` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `company` ADD COLUMN `signatory_designation` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `company` ADD COLUMN `deleted_at_ms` INTEGER")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_company_deleted_at_ms` ON `company` (`deleted_at_ms`)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `firm_activity_log` (
+                        `id` TEXT NOT NULL,
+                        `firm_name` TEXT NOT NULL,
+                        `action` TEXT NOT NULL,
+                        `summary_counts` TEXT NOT NULL,
+                        `created_at` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_firm_activity_log_created_at` ON `firm_activity_log` (`created_at`)")
+            }
+        }
 
         /**
          * Explicit non-destructive Room migration from v17 to v18 (Step 9C).
@@ -352,7 +382,8 @@ abstract class VanijyaDatabase : RoomDatabase() {
             MIGRATION_14_15,
             MIGRATION_15_16,
             MIGRATION_16_17,
-            MIGRATION_17_18
+            MIGRATION_17_18,
+            MIGRATION_18_19
         )
 
         /**

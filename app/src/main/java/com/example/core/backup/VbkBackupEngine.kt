@@ -52,7 +52,8 @@ data class VbkBackupOptions(
     val destinationLabel: String = "Selected folder",
     val includeMedia: Boolean = true,
     val encryptWithPassword: Boolean = true,
-    val outputFileOverride: File? = null
+    val outputFileOverride: File? = null,
+    val singleCompanyOnlyId: String? = null
 )
 
 data class VbkBackupProgressStep(
@@ -120,24 +121,40 @@ object VbkBackupEngine {
             // 1. Consistent SQLite snapshot
             updateStep("snapshot", "RUNNING", "Snapshotting database…", 10, "Creating consistent database snapshot…")
             VbkDatabaseSnapshotHelper.exportConsistentPlainSnapshot(database, plainDbFile)
+            val targetSingleCompanyId = options.singleCompanyOnlyId?.takeIf { it.isNotBlank() }
+            if (targetSingleCompanyId != null) {
+                VbkDatabaseSnapshotHelper.prunePlainSnapshotToSingleCompany(plainDbFile, targetSingleCompanyId)
+            }
             if (isCancelled()) throw VbkCancelledException()
 
             val tableCounts = VbkDatabaseSnapshotHelper.readTableCountsFromPlainFile(plainDbFile)
             val areaCounts = VbkDatabaseSnapshotHelper.computeAreaCounts(tableCounts)
             val companies = VbkDatabaseSnapshotHelper.readCompaniesFromPlainFile(plainDbFile)
             val schemaVersion = VbkDatabaseSnapshotHelper.readSchemaVersionFromPlainFile(plainDbFile)
-            val primaryBusinessName = companies.firstOrNull { it.id == prefs.activeCompanyId }?.businessName
-                ?: companies.firstOrNull()?.businessName
-                ?: options.businessName
+            val primaryBusinessName = if (targetSingleCompanyId != null) {
+                companies.firstOrNull { it.id == targetSingleCompanyId }?.businessName
+                    ?: options.businessName
+            } else {
+                companies.firstOrNull { it.id == prefs.activeCompanyId }?.businessName
+                    ?: companies.firstOrNull()?.businessName
+                    ?: options.businessName
+            }
             val fileName = VbkConstants.buildBackupFileName(primaryBusinessName, nowMs)
             updateStep("snapshot", "DONE", "${tableCounts.values.sum()} records across ${tableCounts.size} tables", 25, "Database snapshot captured")
 
             // 2. Settings + Media discovery
             updateStep("media", "RUNNING", "Collecting settings & attachments…", 30, "Collecting settings and media files…")
-            val settingsJson = VbkSerializedSettings.fromAppPreferences(prefs, extraPrefs).toJsonString()
+            val effectivePrefs = if (targetSingleCompanyId != null) {
+                prefs.copy(activeCompanyId = targetSingleCompanyId)
+            } else prefs
+            val settingsJson = VbkSerializedSettings.fromAppPreferences(effectivePrefs, extraPrefs).toJsonString()
             val settingsBytes = settingsJson.toByteArray(StandardCharsets.UTF_8)
             val mediaFiles = if (options.includeMedia) {
-                VbkDatabaseSnapshotHelper.collectUserMediaFiles(context, plainDbFile)
+                VbkDatabaseSnapshotHelper.collectUserMediaFiles(
+                    context = context,
+                    plainDbFile = plainDbFile,
+                    singleCompanyOnlyId = targetSingleCompanyId
+                )
             } else {
                 emptyList()
             }

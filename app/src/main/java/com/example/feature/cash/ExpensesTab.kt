@@ -79,6 +79,8 @@ import com.example.core.designsystem.FilterSpec
 import com.example.core.designsystem.GlassCard
 import com.example.core.designsystem.LocalVanijyaSnackbar
 import com.example.core.designsystem.StatusChip
+import com.example.core.designsystem.ToolGrid
+import com.example.core.designsystem.ToolGridItem
 import com.example.core.designsystem.VanijyaButton
 import com.example.core.designsystem.VanijyaEmptyState
 import com.example.core.designsystem.VanijyaExtendedFab
@@ -262,43 +264,42 @@ fun ExpensesTab(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Quick Action Pills (Other Income, Budgets, Recurring, Categories)
+            // 1. Quick Action Tools (Other Income, Budgets, Recurring, Categories) in equal 4-col ToolGrid
             item(key = "quick_pills") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ExpenseHubPill(
-                        label = "Other Income",
-                        icon = Icons.Default.TrendingUp,
-                        tint = EmeraldPrimary,
-                        onClick = onOpenOtherIncome,
-                        testTag = "expenses_open_other_income_pill"
-                    )
-                    ExpenseHubPill(
-                        label = "Budgets",
-                        icon = Icons.Default.Savings,
-                        tint = AmberSale,
-                        onClick = onOpenBudgets,
-                        testTag = "expenses_open_budgets_pill"
-                    )
-                    ExpenseHubPill(
-                        label = "Recurring",
-                        icon = Icons.Default.Autorenew,
-                        tint = PurchaseBlue,
-                        onClick = onOpenRecurring,
-                        testTag = "expenses_open_recurring_pill"
-                    )
-                    ExpenseHubPill(
-                        label = "Categories",
-                        icon = Icons.Default.Category,
-                        tint = VioletPrimary,
-                        onClick = onOpenCategories,
-                        testTag = "expenses_open_categories_pill"
-                    )
-                }
+                ToolGrid(
+                    columns = 4,
+                    items = listOf(
+                        ToolGridItem(
+                            label = "Other Income",
+                            icon = Icons.Default.TrendingUp,
+                            tint = EmeraldPrimary,
+                            onClick = onOpenOtherIncome,
+                            testTag = "expenses_open_other_income_pill"
+                        ),
+                        ToolGridItem(
+                            label = "Budgets",
+                            icon = Icons.Default.Savings,
+                            tint = AmberSale,
+                            onClick = onOpenBudgets,
+                            testTag = "expenses_open_budgets_pill"
+                        ),
+                        ToolGridItem(
+                            label = "Recurring",
+                            icon = Icons.Default.Autorenew,
+                            tint = PurchaseBlue,
+                            onClick = onOpenRecurring,
+                            testTag = "expenses_open_recurring_pill"
+                        ),
+                        ToolGridItem(
+                            label = "Categories",
+                            icon = Icons.Default.Category,
+                            tint = VioletPrimary,
+                            onClick = onOpenCategories,
+                            testTag = "expenses_open_categories_pill"
+                        )
+                    ),
+                    testTag = "expenses_tools_grid"
+                )
             }
 
             // 2. Pending "Ask me" Recurring Expense Banner
@@ -530,19 +531,24 @@ fun ExpensesTab(
                         state = dismissState,
                         enableDismissFromStartToEnd = false,
                         backgroundContent = {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(CoralError.copy(alpha = 0.16f))
-                                    .padding(horizontal = 20.dp),
-                                contentAlignment = Alignment.CenterEnd
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Delete,
-                                    contentDescription = "Delete expense",
-                                    tint = CoralError
-                                )
+                            val isSwiping = dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart ||
+                                dismissState.targetValue == SwipeToDismissBoxValue.EndToStart
+                            if (isSwiping) {
+                                val dragAlpha = dismissState.progress.coerceIn(0.15f, 1f)
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .background(CoralError.copy(alpha = 0.22f * dragAlpha))
+                                        .padding(horizontal = 20.dp),
+                                    contentAlignment = Alignment.CenterEnd
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Delete,
+                                        contentDescription = "Delete expense",
+                                        tint = CoralError.copy(alpha = dragAlpha)
+                                    )
+                                }
                             }
                         }
                     ) {

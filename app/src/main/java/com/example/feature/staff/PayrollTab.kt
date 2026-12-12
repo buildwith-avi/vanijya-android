@@ -51,9 +51,15 @@ import com.example.core.database.PayrollLineEntity
 import com.example.core.database.PayslipEntity
 import com.example.core.designsystem.AmountText
 import com.example.core.designsystem.EmptyState
+import com.example.core.designsystem.EqualActionItem
+import com.example.core.designsystem.EqualActionRow
+import com.example.core.designsystem.EqualActionStyle
 import com.example.core.designsystem.GlassCard
+import com.example.core.designsystem.StatGrid
+import com.example.core.designsystem.StatGridItem
 import com.example.core.designsystem.StatusChip
 import com.example.core.designsystem.VanijyaSnackbarType
+import com.example.core.designsystem.vanijyaTabListBottomPadding
 import com.example.core.model.Money
 import com.example.core.model.PayrollEngine
 import com.example.core.model.Step6AConstants
@@ -162,11 +168,12 @@ fun PayrollTabContent(
     val isRunLocked = currentRun != null && currentRun.status != Step6BConstants.RUN_DRAFT
 
     Box(modifier = modifier.fillMaxSize()) {
+        val listBottomPad = vanijyaTabListBottomPadding()
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("payroll_tab_list"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 104.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = listBottomPad),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // 1. Month Selector Card
@@ -297,125 +304,84 @@ fun PayrollTabContent(
 
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        // 2x2 Summary Grid (Gross, Deductions, Net, Paid/Pending)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            PayrollMetricCell(
-                                label = "Gross Pay",
-                                paise = currentRun.totalGrossPaise,
-                                hideAmounts = hideAmounts,
-                                decimals = decimals,
-                                valueColor = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f)
-                            )
-                            PayrollMetricCell(
-                                label = "Deductions",
-                                paise = currentRun.totalDeductionsPaise,
-                                hideAmounts = hideAmounts,
-                                decimals = decimals,
-                                valueColor = CoralError,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            PayrollMetricCell(
-                                label = "Total Net",
-                                paise = currentRun.totalNetPaise,
-                                hideAmounts = hideAmounts,
-                                decimals = decimals,
-                                valueColor = EmeraldPrimary,
-                                modifier = Modifier.weight(1f)
-                            )
-                            PayrollMetricCell(
-                                label = "Paid / Pending",
-                                paise = currentRun.totalPaidPaise,
-                                secondaryLabel = "Pend: ${if (hideAmounts) "₹••••" else Money(currentRun.totalPendingPaise).formatIndian(decimals = decimals)}",
-                                hideAmounts = hideAmounts,
-                                decimals = decimals,
-                                valueColor = PurchaseBlue,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
+                        // 2x2 StatGrid (Gross, Deductions, Net, Paid)
+                        val grossText = if (hideAmounts) "₹ •••••" else Money(currentRun.totalGrossPaise).formatIndian(decimals = decimals)
+                        val dedText = if (hideAmounts) "₹ •••••" else Money(currentRun.totalDeductionsPaise).formatIndian(decimals = decimals)
+                        val netText = if (hideAmounts) "₹ •••••" else Money(currentRun.totalNetPaise).formatIndian(decimals = decimals)
+                        val paidText = if (hideAmounts) "₹ •••••" else Money(currentRun.totalPaidPaise).formatIndian(decimals = decimals)
+                        val pendingText = if (hideAmounts) "₹ •••••" else Money(currentRun.totalPendingPaise).formatIndian(decimals = decimals)
+                        StatGrid(
+                            columns = 2,
+                            items = listOf(
+                                StatGridItem("Gross pay", grossText, MaterialTheme.colorScheme.onSurface, testTag = "payroll_stat_gross"),
+                                StatGridItem("Deductions", dedText, CoralError, testTag = "payroll_stat_deductions"),
+                                StatGridItem("Total net", netText, EmeraldPrimary, testTag = "payroll_stat_net"),
+                                StatGridItem("Paid • Pend $pendingText", paidText, PurchaseBlue, testTag = "payroll_stat_paid")
+                            ),
+                            testTag = "payroll_summary_stat_grid"
+                        )
 
                         Spacer(modifier = Modifier.height(14.dp))
                         HorizontalDivider(color = glass.subtleDivider)
                         Spacer(modifier = Modifier.height(12.dp))
 
                         if (!isRunLocked) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        callbacks.onRunDraftPayroll(selectedYear, selectedMonth) {
-                                            onShowMessage("Recalculated from latest attendance", VanijyaSnackbarType.INFO)
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("recalculate_payroll_btn")
-                                ) {
-                                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Recalculate", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                Button(
-                                    onClick = {
-                                        callbacks.onApprovePayrollRun(currentRun.id) { approved ->
-                                            if (approved != null) {
-                                                onShowMessage("Payroll approved & payslips generated", VanijyaSnackbarType.SUCCESS)
+                            EqualActionRow(
+                                actions = listOf(
+                                    EqualActionItem(
+                                        label = "Recalculate",
+                                        icon = Icons.Default.Refresh,
+                                        onClick = {
+                                            callbacks.onRunDraftPayroll(selectedYear, selectedMonth) {
+                                                onShowMessage("Recalculated from latest attendance", VanijyaSnackbarType.INFO)
                                             }
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("approve_payroll_btn")
-                                ) {
-                                    Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Approve Run", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
+                                        },
+                                        style = EqualActionStyle.OUTLINED,
+                                        testTag = "recalculate_payroll_btn"
+                                    ),
+                                    EqualActionItem(
+                                        label = "Approve run",
+                                        icon = Icons.Default.CheckCircle,
+                                        onClick = {
+                                            callbacks.onApprovePayrollRun(currentRun.id) { approved ->
+                                                if (approved != null) {
+                                                    onShowMessage("Payroll approved & payslips generated", VanijyaSnackbarType.SUCCESS)
+                                                }
+                                            }
+                                        },
+                                        style = EqualActionStyle.PRIMARY,
+                                        testTag = "approve_payroll_btn"
+                                    )
+                                ),
+                                testTag = "payroll_draft_action_row"
+                            )
                         } else {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
+                            val lockedActions = buildList {
                                 if (currentRun.totalPendingPaise > 0L) {
-                                    Button(
-                                        onClick = { showPayAllSheet = true },
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(48.dp)
-                                            .testTag("pay_all_payroll_btn")
-                                    ) {
-                                        Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Pay All", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
+                                    add(
+                                        EqualActionItem(
+                                            label = "Pay all",
+                                            icon = Icons.Default.Payments,
+                                            onClick = { showPayAllSheet = true },
+                                            style = EqualActionStyle.PRIMARY,
+                                            testTag = "pay_all_payroll_btn"
+                                        )
+                                    )
                                 }
-                                OutlinedButton(
-                                    onClick = { showUnlockDialog = true },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("unlock_payroll_btn")
-                                ) {
-                                    Icon(Icons.Default.LockOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Unlock", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
+                                add(
+                                    EqualActionItem(
+                                        label = "Unlock",
+                                        icon = Icons.Default.LockOpen,
+                                        onClick = { showUnlockDialog = true },
+                                        style = EqualActionStyle.OUTLINED,
+                                        testTag = "unlock_payroll_btn"
+                                    )
+                                )
                             }
+                            EqualActionRow(
+                                actions = lockedActions,
+                                testTag = "payroll_locked_action_row"
+                            )
 
                             if (runPayslips.isNotEmpty()) {
                                 Spacer(modifier = Modifier.height(8.dp))

@@ -76,8 +76,10 @@ import androidx.compose.material.icons.filled.Bluetooth
 import com.example.core.pdf.PdfCopyType
 import com.example.core.pdf.PdfFontSize
 import com.example.core.pdf.PdfLabelLanguage
+import com.example.core.pdf.PdfLogoSize
 import com.example.core.pdf.PdfPaperSize
 import com.example.core.pdf.PdfPrintSettings
+import com.example.core.pdf.PdfReportGroup
 import com.example.core.pdf.PdfShareMode
 import com.example.core.pdf.PdfTemplate
 import com.example.core.pdf.VanijyaPdfPrintAndShareHelper
@@ -500,6 +502,7 @@ fun InvoiceTemplatesColorsSubScreen(
                         selectedTemplate = selectedTemplate,
                         accentColorInt = selectedAccent.colorInt,
                         blackAndWhite = printSettings.blackAndWhitePrint,
+                        logoUri = activeCompany?.logoUri,
                         onSelectTemplate = { tpl ->
                             onUpdatePdfPrintSettings { cur ->
                                 cur.copy(templateByDocType = cur.templateByDocType + (selectedDocType to tpl))
@@ -552,6 +555,7 @@ fun InvoiceTemplatesColorsSubScreen(
             selectedColor = selectedAccent,
             blackAndWhite = printSettings.blackAndWhitePrint,
             selectedTemplate = selectedTemplate,
+            logoUri = activeCompany?.logoUri,
             onSelectColor = { swatch ->
                 onUpdatePdfPrintSettings {
                     it.copy(
@@ -878,6 +882,7 @@ fun InvoiceTermsFooterSubScreen(
 // SUB-SCREEN 2.5: SIGNATURE, LOGO AND QR
 // ============================================================================
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun InvoiceSignatureLogoQrSubScreen(
     prefs: AppPreferencesState,
@@ -890,24 +895,10 @@ fun InvoiceSignatureLogoQrSubScreen(
     onUpdatePdfPrintSettings: ((PdfPrintSettings) -> PdfPrintSettings) -> Unit
 ) {
     val snackbar = rememberVanijyaSnackbarController()
+    val chipColors = vanijyaFilterChipColors()
     val ps = prefs.pdfPrintSettings
-
-    val logoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null && activeCompany != null) {
-            onSaveBusinessProfile(activeCompany.copy(logoUri = uri.toString()))
-            snackbar.show("Saved", VanijyaSnackbarType.SUCCESS)
-        }
-    }
-
-    val signaturePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null && activeCompany != null) {
-            onSaveBusinessProfile(activeCompany.copy(signatureUri = uri.toString()))
-            snackbar.show("Saved", VanijyaSnackbarType.SUCCESS)
-        }
+    val allDocTypesForBranding = remember {
+        CONFIGURABLE_DOC_TYPES + (PdfPrintSettings.DOC_TYPE_PAYSLIP to "Salary Payslip")
     }
 
     fun saveToggle(update: (PdfPrintSettings) -> PdfPrintSettings) {
@@ -917,7 +908,7 @@ fun InvoiceSignatureLogoQrSubScreen(
 
     SettingsSubScreenScaffold(
         title = "Signature, logo and QR",
-        subtitle = "Branding & payment details printed on PDFs",
+        subtitle = "Branding, logo size & per-document visibility",
         showBackButton = showBackButton,
         onBack = onBack,
         listState = listState,
@@ -925,10 +916,10 @@ fun InvoiceSignatureLogoQrSubScreen(
         screenTestTag = "settings_sub_sig_logo_qr"
     ) {
         item {
-            SettingsGroupCard(sectionTitle = "Display on Invoice") {
+            SettingsGroupCard(sectionTitle = "Master Display Controls") {
                 SettingsSwitchRow(
                     title = "Company logo",
-                    helperText = "Include business logo in the PDF header",
+                    helperText = "Print business logo in document & report headers",
                     checked = ps.showLogo,
                     highlighted = highlightedKey == "toggle_logo",
                     testTag = "settings_toggle_logo",
@@ -936,11 +927,19 @@ fun InvoiceSignatureLogoQrSubScreen(
                 )
                 SettingsRowDivider()
                 SettingsSwitchRow(
-                    title = "Signature image",
-                    helperText = "Show saved authorised signature image",
+                    title = "Authorised signature",
+                    helperText = "Print transparent signature above signatory block on final page",
                     checked = ps.showSignature,
                     testTag = "settings_toggle_signature",
                     onCheckedChange = { v -> saveToggle { it.copy(showSignature = v) } }
+                )
+                SettingsRowDivider()
+                SettingsSwitchRow(
+                    title = "Logo on thermal receipts",
+                    helperText = "Prints compact monochrome logo at top of 58mm/80mm receipts (no signature)",
+                    checked = ps.showLogoOnThermalReceipt,
+                    testTag = "settings_toggle_thermal_logo",
+                    onCheckedChange = { v -> saveToggle { it.copy(showLogoOnThermalReceipt = v) } }
                 )
                 SettingsRowDivider()
                 SettingsSwitchRow(
@@ -963,36 +962,127 @@ fun InvoiceSignatureLogoQrSubScreen(
 
         item {
             SettingsGroupCard(
-                sectionTitle = "Upload Images",
+                sectionTitle = "Logo Size on Documents",
                 contentPadding = PaddingValues(16.dp)
             ) {
-                Row(
+                Text(
+                    text = "Applies to invoices, vouchers, payslips & report headers",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    VanijyaButton(
-                        text = if (activeCompany?.logoUri.isNullOrBlank()) "Select Logo" else "Update Logo",
-                        icon = Icons.Default.Image,
-                        isOutlined = true,
-                        onClick = {
-                            logoPicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
+                    PdfLogoSize.entries.forEach { sizeOption ->
+                        FilterChip(
+                            selected = ps.logoSize == sizeOption,
+                            onClick = { saveToggle { it.copy(logoSize = sizeOption) } },
+                            label = { Text(sizeOption.displayName) },
+                            colors = chipColors,
+                            modifier = Modifier.testTag("settings_logo_size_${sizeOption.name.lowercase()}")
+                        )
+                    }
+                }
+            }
+        }
+
+        if (activeCompany != null) {
+            item {
+                SettingsGroupCard(
+                    sectionTitle = "Business Logo & Signature",
+                    contentPadding = PaddingValues(16.dp)
+                ) {
+                    BusinessLogoAndSignatureEditor(
+                        companyId = activeCompany.id,
+                        logoUri = activeCompany.logoUri,
+                        signatureUri = activeCompany.signatureUri,
+                        onLogoUpdated = { savedPath ->
+                            onSaveBusinessProfile(activeCompany.copy(logoUri = savedPath))
+                            snackbar.show(if (savedPath.isBlank()) "Logo removed" else "Logo saved", VanijyaSnackbarType.SUCCESS)
                         },
-                        modifier = Modifier.weight(1f),
-                        testTag = "settings_pick_logo_btn"
+                        onSignatureUpdated = { savedPath ->
+                            onSaveBusinessProfile(activeCompany.copy(signatureUri = savedPath))
+                            snackbar.show(if (savedPath.isBlank()) "Signature removed" else "Signature saved", VanijyaSnackbarType.SUCCESS)
+                        },
+                        onStatusMessage = { msg -> snackbar.show(msg, VanijyaSnackbarType.INFO) }
                     )
-                    VanijyaButton(
-                        text = if (activeCompany?.signatureUri.isNullOrBlank()) "Signature" else "Update Sign",
-                        icon = Icons.Default.Draw,
-                        isOutlined = true,
-                        onClick = {
-                            signaturePicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
-                        modifier = Modifier.weight(1f),
-                        testTag = "settings_pick_signature_btn"
+                }
+            }
+        }
+
+        item {
+            SettingsGroupCard(sectionTitle = "Show Logo & Signature per Document Type") {
+                allDocTypesForBranding.forEachIndexed { index, (docType, label) ->
+                    val logoChecked = ps.showLogoByDocType[docType] ?: true
+                    val sigChecked = ps.showSignatureByDocType[docType] ?: true
+                    if (index > 0) SettingsRowDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 52.dp)
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        FilterChip(
+                            selected = logoChecked,
+                            onClick = {
+                                saveToggle { cur ->
+                                    cur.copy(showLogoByDocType = cur.showLogoByDocType + (docType to !logoChecked))
+                                }
+                            },
+                            label = { Text("Logo") },
+                            colors = chipColors,
+                            modifier = Modifier.testTag("settings_doc_logo_${docType.lowercase()}")
+                        )
+                        FilterChip(
+                            selected = sigChecked,
+                            onClick = {
+                                saveToggle { cur ->
+                                    cur.copy(showSignatureByDocType = cur.showSignatureByDocType + (docType to !sigChecked))
+                                }
+                            },
+                            label = { Text("Sign") },
+                            colors = chipColors,
+                            modifier = Modifier.testTag("settings_doc_sig_${docType.lowercase()}")
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            SettingsGroupCard(sectionTitle = "Signature on Reports, Statements & Ledgers") {
+                Text(
+                    text = "Logo prints automatically in report headers when Company logo is on. Enable authorised signature below per report group.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                )
+                PdfReportGroup.entries.forEachIndexed { idx, group ->
+                    if (idx > 0) SettingsRowDivider()
+                    val enabled = ps.showSignatureByReportGroup[group.key] ?: false
+                    SettingsSwitchRow(
+                        title = group.displayName,
+                        helperText = "Print authorised signatory block on final page",
+                        checked = enabled,
+                        testTag = "settings_report_sig_${group.key}",
+                        onCheckedChange = { v ->
+                            saveToggle { cur ->
+                                cur.copy(showSignatureByReportGroup = cur.showSignatureByReportGroup + (group.key to v))
+                            }
+                        }
                     )
                 }
             }

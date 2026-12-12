@@ -135,7 +135,8 @@ data class OnboardingFormData(
     val bankIfsc: String = "",
     val gstMode: String = "REGULAR_GST",
     val ownerPin: String = "123456",
-    val biometricEnabled: Boolean = true
+    val biometricEnabled: Boolean = true,
+    val appLockEnabled: Boolean = true
 )
 
 enum class OnboardingFlowStage {
@@ -504,7 +505,7 @@ fun OnboardingScreen(
                                                         }
                                                         Spacer(modifier = Modifier.height(6.dp))
                                                         Text(
-                                                            text = "Vanijya does not request the INTERNET permission. Every invoice, ledger, stock count, and staff payslip stays inside your hardware-encrypted SQLCipher vault on this phone.",
+                                                            text = "Vanijya works completely offline without internet access. Every invoice, ledger, stock count, and staff payslip stays encrypted on this phone.",
                                                             style = MaterialTheme.typography.bodySmall,
                                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                                         )
@@ -996,6 +997,41 @@ fun OnboardingScreen(
                                                                 colors = vanijyaSwitchColors()
                                                             )
                                                         }
+
+                                                        VanijyaButton(
+                                                            text = "Skip for now",
+                                                            isOutlined = true,
+                                                            onClick = {
+                                                                onCompleteOnboarding(
+                                                                    OnboardingFormData(
+                                                                        languageCode = languageCode,
+                                                                        businessName = businessName.ifBlank { "Shree Ganesh Enterprises" },
+                                                                        legalName = legalName.ifBlank { businessName },
+                                                                        logoUri = logoUri,
+                                                                        address = address,
+                                                                        phone = phone,
+                                                                        email = email,
+                                                                        gstin = gstin,
+                                                                        pan = pan,
+                                                                        stateCode = stateCode,
+                                                                        stateName = stateName,
+                                                                        businessType = businessType,
+                                                                        fyStartMonth = fyStartMonth,
+                                                                        signatureUri = signatureUri,
+                                                                        upiId = upiId,
+                                                                        bankName = bankName,
+                                                                        bankAccountNo = bankAccountNo,
+                                                                        bankIfsc = bankIfsc,
+                                                                        gstMode = gstMode,
+                                                                        ownerPin = "",
+                                                                        biometricEnabled = false,
+                                                                        appLockEnabled = false
+                                                                    )
+                                                                )
+                                                            },
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            testTag = "onboarding_skip_pin_btn"
+                                                        )
                                                     }
                                                 }
                                             }

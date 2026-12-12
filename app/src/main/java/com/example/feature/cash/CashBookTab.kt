@@ -80,12 +80,19 @@ import androidx.compose.ui.unit.sp
 import com.example.core.database.CashEntryEntity
 import com.example.core.designsystem.AmountText
 import com.example.core.designsystem.BottomActionBar
+import com.example.core.designsystem.EqualActionItem
+import com.example.core.designsystem.EqualActionRow
+import com.example.core.designsystem.EqualActionStyle
 import com.example.core.designsystem.FilterBar
 import com.example.core.designsystem.FilterOption
 import com.example.core.designsystem.FilterSheet
 import com.example.core.designsystem.FilterSpec
 import com.example.core.designsystem.GlassCard
-import com.example.core.designsystem.GlassSheet
+import com.example.core.designsystem.GlassCardFlat
+import com.example.core.designsystem.StatGrid
+import com.example.core.designsystem.StatGridItem
+import com.example.core.designsystem.VanijyaBottomSheet
+import com.example.core.designsystem.bringIntoViewOnFocus
 import com.example.core.designsystem.LocalVanijyaSnackbar
 import com.example.core.designsystem.StatusChip
 import com.example.core.designsystem.VanijyaButton
@@ -469,13 +476,13 @@ fun CashBookTab(
             }
         }
 
-        // 2. Period Summary Card (Opening, Cash In, Cash Out, Closing + PDF Button)
+        // 2. Period Summary Card (Opening, Cash In, Cash Out, Closing as equal 2x2 StatGrid + PDF)
         item {
             GlassCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("cash_book_summary_card"),
-                cornerRadius = 26.dp,
+                cornerRadius = 24.dp,
                 elevated = true,
                 accentTint = EmeraldPrimary
             ) {
@@ -486,16 +493,16 @@ fun CashBookTab(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Closing Cash Balance",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = "Cash book summary",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
                         )
-                        AmountText(
-                            amount = Money(summary.closingBalancePaise),
-                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                            color = if (summary.closingBalancePaise >= 0L) EmeraldPrimary else CoralError,
-                            decimals = data.decimals,
-                            masked = data.hideAmounts
+                        Text(
+                            text = periodLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Surface(
@@ -534,111 +541,56 @@ fun CashBookTab(
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
-                HorizontalDivider(color = glass.subtleDivider)
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Opening",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                val openText = if (data.hideAmounts) "₹ •••••" else Money(summary.openingBalancePaise).formatIndian(decimals = data.decimals)
+                val inText = if (data.hideAmounts) "₹ •••••" else Money(summary.totalInPaise).formatIndian(decimals = data.decimals)
+                val outText = if (data.hideAmounts) "₹ •••••" else Money(summary.totalOutPaise).formatIndian(decimals = data.decimals)
+                val closeText = if (data.hideAmounts) "₹ •••••" else Money(summary.closingBalancePaise).formatIndian(decimals = data.decimals)
+                StatGrid(
+                    columns = 2,
+                    items = listOf(
+                        StatGridItem("Opening balance", openText, MaterialTheme.colorScheme.onSurface, testTag = "cash_stat_opening"),
+                        StatGridItem("Cash in", inText, EmeraldPrimary, testTag = "cash_stat_in"),
+                        StatGridItem("Cash out", outText, CoralError, testTag = "cash_stat_out"),
+                        StatGridItem(
+                            label = "Closing balance",
+                            value = closeText,
+                            valueColor = if (summary.closingBalancePaise >= 0L) EmeraldPrimary else CoralError,
+                            testTag = "cash_stat_closing"
                         )
-                        AmountText(
-                            amount = Money(summary.openingBalancePaise),
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            decimals = data.decimals,
-                            masked = data.hideAmounts
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = "Total In",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        AmountText(
-                            amount = Money(summary.totalInPaise),
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = EmeraldPrimary,
-                            decimals = data.decimals,
-                            masked = data.hideAmounts
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = "Total Out",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        AmountText(
-                            amount = Money(summary.totalOutPaise),
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = CoralError,
-                            decimals = data.decimals,
-                            masked = data.hideAmounts
-                        )
-                    }
-                }
+                    ),
+                    testTag = "cash_book_summary_stat_grid"
+                )
             }
         }
 
-        // 3. Primary Quick Action Buttons (Cash In, Cash Out, Adjustment — NO leading "+" with icons)
+        // 3. Primary Quick Action Buttons as EqualActionRow (Cash In, Cash Out, Adjust)
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                VanijyaButton(
-                    text = "Cash In",
-                    onClick = { activeModalModeName = CashEntryModalMode.CASH_IN.name },
-                    icon = Icons.Default.ArrowDownward,
-                    modifier = Modifier.weight(1f),
-                    testTag = "cash_in_btn"
-                )
-                VanijyaButton(
-                    text = "Cash Out",
-                    onClick = { activeModalModeName = CashEntryModalMode.CASH_OUT.name },
-                    icon = Icons.Default.ArrowUpward,
-                    isOutlined = true,
-                    modifier = Modifier.weight(1f),
-                    testTag = "cash_out_btn"
-                )
-                Surface(
-                    color = GoldPrimary.copy(alpha = 0.16f),
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.45f)),
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 52.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .clickable { activeModalModeName = CashEntryModalMode.ADJUSTMENT.name }
-                        .testTag("cash_adjustment_btn")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Tune,
-                            contentDescription = "Cash Adjustment",
-                            tint = GoldPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = "Adjust",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-            }
+            EqualActionRow(
+                actions = listOf(
+                    EqualActionItem(
+                        label = "Cash In",
+                        icon = Icons.Default.ArrowDownward,
+                        onClick = { activeModalModeName = CashEntryModalMode.CASH_IN.name },
+                        style = EqualActionStyle.PRIMARY,
+                        testTag = "cash_in_btn"
+                    ),
+                    EqualActionItem(
+                        label = "Cash Out",
+                        icon = Icons.Default.ArrowUpward,
+                        onClick = { activeModalModeName = CashEntryModalMode.CASH_OUT.name },
+                        style = EqualActionStyle.OUTLINED,
+                        testTag = "cash_out_btn"
+                    ),
+                    EqualActionItem(
+                        label = "Adjust",
+                        icon = Icons.Default.Tune,
+                        onClick = { activeModalModeName = CashEntryModalMode.ADJUSTMENT.name },
+                        style = EqualActionStyle.TONAL,
+                        testTag = "cash_adjustment_btn"
+                    )
+                ),
+                testTag = "cash_book_action_row"
+            )
         }
 
         // 4. Daily Closing Summary Card + Close Day button
@@ -1163,75 +1115,74 @@ private fun CashEntryEditorSheet(
         else -> "Posts directly to Cash Book with running balance & audit log"
     }
 
-    GlassSheet(
+    VanijyaBottomSheet(
         onDismissRequest = onDismiss,
         title = title,
         subtitle = subtitle,
+        sheetTestTag = "cash_entry_sheet",
         bottomBar = {
-            BottomActionBar {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    VanijyaButton(
-                        text = "Cancel",
-                        onClick = onDismiss,
-                        isOutlined = true,
-                        modifier = Modifier.weight(1f),
-                        testTag = "cash_entry_cancel_btn"
-                    )
-                    VanijyaButton(
-                        text = "Save Entry",
-                        onClick = {
-                            val paise = CashBankUiUtils.parseRupeesToPaise(amountText)
-                            if (paise <= 0L) {
-                                errorMessage = "Enter a valid positive amount."
-                                return@VanijyaButton
-                            }
-                            if (mode == CashEntryModalMode.ADJUSTMENT && reason.isBlank()) {
-                                errorMessage = "Reason is mandatory for a Cash Adjustment."
-                                return@VanijyaButton
-                            }
-                            val now = System.currentTimeMillis()
-                            val party = parties.firstOrNull { it.id == selectedPartyId }
-                            val entryType = if (mode == CashEntryModalMode.ADJUSTMENT) {
-                                CashBankConstants.TYPE_ADJUSTMENT
-                            } else {
-                                CashBankConstants.TYPE_MANUAL
-                            }
-                            val sourceType = if (mode == CashEntryModalMode.ADJUSTMENT) {
-                                CashBankConstants.SOURCE_ADJUSTMENT
-                            } else {
-                                CashBankConstants.SOURCE_MANUAL
-                            }
-                            onSave(
-                                CashEntryEntity(
-                                    id = UUID.randomUUID().toString(),
-                                    companyId = companyId,
-                                    entryNumber = referenceNo.ifBlank {
-                                        "${if (direction == CashBankConstants.DIR_IN) "CI" else "CO"}-${(now % 100000L).toString().padStart(5, '0')}"
-                                    },
-                                    entryDate = entryDateMs,
-                                    direction = direction,
-                                    entryType = entryType,
-                                    amountPaise = paise,
-                                    category = category,
-                                    partyId = party?.id.orEmpty(),
-                                    partyName = party?.name.orEmpty(),
-                                    sourceType = sourceType,
-                                    referenceNo = referenceNo.trim(),
-                                    note = note.trim(),
-                                    adjustmentReason = reason.trim(),
-                                    attachmentUri = attachmentUri,
-                                    createdAt = now,
-                                    updatedAt = now
-                                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                VanijyaButton(
+                    text = "Cancel",
+                    onClick = onDismiss,
+                    isOutlined = true,
+                    modifier = Modifier.weight(1f),
+                    testTag = "cash_entry_cancel_btn"
+                )
+                VanijyaButton(
+                    text = "Save Entry",
+                    onClick = {
+                        val paise = CashBankUiUtils.parseRupeesToPaise(amountText)
+                        if (paise <= 0L) {
+                            errorMessage = "Enter a valid positive amount."
+                            return@VanijyaButton
+                        }
+                        if (mode == CashEntryModalMode.ADJUSTMENT && reason.isBlank()) {
+                            errorMessage = "Reason is mandatory for a Cash Adjustment."
+                            return@VanijyaButton
+                        }
+                        val now = System.currentTimeMillis()
+                        val party = parties.firstOrNull { it.id == selectedPartyId }
+                        val entryType = if (mode == CashEntryModalMode.ADJUSTMENT) {
+                            CashBankConstants.TYPE_ADJUSTMENT
+                        } else {
+                            CashBankConstants.TYPE_MANUAL
+                        }
+                        val sourceType = if (mode == CashEntryModalMode.ADJUSTMENT) {
+                            CashBankConstants.SOURCE_ADJUSTMENT
+                        } else {
+                            CashBankConstants.SOURCE_MANUAL
+                        }
+                        onSave(
+                            CashEntryEntity(
+                                id = UUID.randomUUID().toString(),
+                                companyId = companyId,
+                                entryNumber = referenceNo.ifBlank {
+                                    "${if (direction == CashBankConstants.DIR_IN) "CI" else "CO"}-${(now % 100000L).toString().padStart(5, '0')}"
+                                },
+                                entryDate = entryDateMs,
+                                direction = direction,
+                                entryType = entryType,
+                                amountPaise = paise,
+                                category = category,
+                                partyId = party?.id.orEmpty(),
+                                partyName = party?.name.orEmpty(),
+                                sourceType = sourceType,
+                                referenceNo = referenceNo.trim(),
+                                note = note.trim(),
+                                adjustmentReason = reason.trim(),
+                                attachmentUri = attachmentUri,
+                                createdAt = now,
+                                updatedAt = now
                             )
-                        },
-                        modifier = Modifier.weight(1f),
-                        testTag = "cash_entry_save_btn"
-                    )
-                }
+                        )
+                    },
+                    modifier = Modifier.weight(1f),
+                    testTag = "cash_entry_save_btn"
+                )
             }
         }
     ) {
@@ -1271,6 +1222,7 @@ private fun CashEntryEditorSheet(
             colors = vanijyaTextFieldColors(),
             modifier = Modifier
                 .fillMaxWidth()
+                .bringIntoViewOnFocus()
                 .testTag("cash_entry_amount_input")
         )
 
@@ -1289,6 +1241,7 @@ private fun CashEntryEditorSheet(
                 colors = vanijyaTextFieldColors(),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .bringIntoViewOnFocus()
                     .testTag("cash_entry_reason_input")
             )
         }
@@ -1433,44 +1386,43 @@ private fun CloseCashDaySheet(
     val countedPaise = CashBankUiUtils.parseRupeesToPaise(countedText)
     val diffPaise = countedPaise - expectedClosingPaise
 
-    GlassSheet(
+    VanijyaBottomSheet(
         onDismissRequest = onDismiss,
         title = "Close Day • ${CashBankUiUtils.formatDateShort(dayStartMs)}",
         subtitle = "Record physical cash counted in drawer and verify variance",
+        sheetTestTag = "cash_close_day_sheet",
         bottomBar = {
-            BottomActionBar {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    VanijyaButton(
-                        text = "Cancel",
-                        onClick = onDismiss,
-                        isOutlined = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    VanijyaButton(
-                        text = "Confirm Close Day",
-                        onClick = {
-                            val record = CashDayClosingRecord(
-                                dayKey = CashBankConstants.dayKey(dayStartMs),
-                                dayStartMs = dayStartMs,
-                                expectedClosingPaise = expectedClosingPaise,
-                                countedCashPaise = countedPaise,
-                                differencePaise = diffPaise,
-                                closedAtMs = System.currentTimeMillis(),
-                                note = note.trim()
-                            )
-                            onSaveClosing(record, alsoPostAdjustment)
-                        },
-                        modifier = Modifier.weight(1f),
-                        testTag = "cash_close_day_confirm_btn"
-                    )
-                }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                VanijyaButton(
+                    text = "Cancel",
+                    onClick = onDismiss,
+                    isOutlined = true,
+                    modifier = Modifier.weight(1f)
+                )
+                VanijyaButton(
+                    text = "Confirm Close Day",
+                    onClick = {
+                        val record = CashDayClosingRecord(
+                            dayKey = CashBankConstants.dayKey(dayStartMs),
+                            dayStartMs = dayStartMs,
+                            expectedClosingPaise = expectedClosingPaise,
+                            countedCashPaise = countedPaise,
+                            differencePaise = diffPaise,
+                            closedAtMs = System.currentTimeMillis(),
+                            note = note.trim()
+                        )
+                        onSaveClosing(record, alsoPostAdjustment)
+                    },
+                    modifier = Modifier.weight(1f),
+                    testTag = "cash_close_day_confirm_btn"
+                )
             }
         }
     ) {
-        GlassCard(
+        GlassCardFlat(
             modifier = Modifier.fillMaxWidth(),
             cornerRadius = 18.dp,
             contentPadding = PaddingValues(14.dp)
@@ -1519,6 +1471,7 @@ private fun CloseCashDaySheet(
             colors = vanijyaTextFieldColors(),
             modifier = Modifier
                 .fillMaxWidth()
+                .bringIntoViewOnFocus()
                 .testTag("cash_counted_input")
         )
 
@@ -1529,7 +1482,9 @@ private fun CloseCashDaySheet(
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
             colors = vanijyaTextFieldColors(),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .bringIntoViewOnFocus()
         )
 
         if (diffPaise != 0L) {

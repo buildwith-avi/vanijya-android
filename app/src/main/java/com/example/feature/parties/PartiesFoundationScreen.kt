@@ -99,10 +99,13 @@ import com.example.core.database.PartyLedgerEntryEntity
 import com.example.core.database.PriceListEntity
 import com.example.core.designsystem.AmountText
 import com.example.core.designsystem.GlassCard
+import com.example.core.designsystem.GlassCardFlat
 import com.example.core.designsystem.GlassFullScreenEditor
 import com.example.core.designsystem.GlassSheet
 import com.example.core.designsystem.GlassSubScreen
 import com.example.core.designsystem.MiniTrendLine
+import com.example.core.designsystem.EqualSegmentedTabs
+import com.example.core.designsystem.EqualSegmentedTabs
 import com.example.core.designsystem.SectionHeader
 import com.example.core.designsystem.SegmentedTabs
 import com.example.core.designsystem.VanijyaButton
@@ -578,11 +581,10 @@ fun PartiesFoundationScreen(
 
             // Segmented Customers / Suppliers / All
             item {
-                SegmentedTabs(
+                EqualSegmentedTabs(
                     tabs = tabs,
                     selectedIndex = selectedTab,
                     onTabSelected = { selectedTab = it },
-                    scrollable = false,
                     testTagPrefix = "parties_segment"
                 )
             }
@@ -1069,7 +1071,7 @@ fun PartiesFoundationScreen(
         GlassFullScreenEditor(
             onBack = { showPartyFormSheet = false },
             title = if (existing == null) "Add Customer / Supplier" else "Edit ${existing.name}",
-            subtitle = "Stored locally inside your encrypted SQLCipher party, party_address & party_ledger_entry tables",
+            subtitle = "Saved securely on your device",
             screenTestTag = "party_full_screen_editor",
             backButtonTestTag = "party_form_back_btn",
             bottomBarTestTag = "party_form_bottom_bar",
@@ -1996,7 +1998,7 @@ fun PartiesFoundationScreen(
                 }
             }
 
-            GlassCard(
+            GlassCardFlat(
                 modifier = Modifier.fillMaxWidth(),
                 cornerRadius = 18.dp,
                 accentTint = EmeraldPrimary,
@@ -2045,7 +2047,7 @@ fun PartiesFoundationScreen(
                     Triple("61-90 Days", overallAging.bucket61To90, AmberSale),
                     Triple("90+ Days", overallAging.bucket90Plus, CoralError)
                 ).forEach { (label, amt, tint) ->
-                    GlassCard(
+                    GlassCardFlat(
                         modifier = Modifier.weight(1f),
                         cornerRadius = 16.dp,
                         accentTint = tint,
@@ -2075,7 +2077,7 @@ fun PartiesFoundationScreen(
                     ageDays <= 90L -> "61-90d" to AmberSale
                     else -> "90+d" to CoralError
                 }
-                GlassCard(
+                GlassCardFlat(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 16.dp,
                     contentPadding = PaddingValues(12.dp)
@@ -2157,7 +2159,7 @@ fun PartiesFoundationScreen(
             )
 
             previewRows.forEach { row ->
-                GlassCard(
+                GlassCardFlat(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 16.dp,
                     accentTint = if (row.isDuplicate) CoralError else EmeraldPrimary,
@@ -2245,7 +2247,7 @@ fun PartiesFoundationScreen(
             )
 
             sampleContacts.forEach { (cName, cPhone, cGroup) ->
-                GlassCard(
+                GlassCardFlat(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 16.dp,
                     contentPadding = PaddingValues(12.dp),

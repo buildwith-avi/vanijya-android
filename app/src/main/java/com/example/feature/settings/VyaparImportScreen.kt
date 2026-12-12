@@ -192,55 +192,53 @@ fun VyaparImportWizardSheet(
         title = if (result != null) "Vyapar Import Report" else "Import from Vyapar",
         subtitle = "Best-effort offline import — existing records are never overwritten without asking",
         bottomBar = {
-            BottomActionBar {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (result != null) {
-                        if (result!!.errorCsvFile != null) {
-                            VanijyaButton(
-                                text = "Download Error CSV",
-                                icon = Icons.Default.Share,
-                                isOutlined = true,
-                                onClick = { shareErrorCsv(result!!.errorCsvFile!!) },
-                                modifier = Modifier.weight(1f),
-                                testTag = "vyapar_share_error_csv_btn"
-                            )
-                        }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (result != null) {
+                    if (result!!.errorCsvFile != null) {
                         VanijyaButton(
-                            text = "Done",
-                            onClick = onDismiss,
-                            modifier = Modifier.weight(1f),
-                            testTag = "vyapar_done_btn"
-                        )
-                    } else {
-                        VanijyaButton(
-                            text = "Cancel",
+                            text = "Download Error CSV",
+                            icon = Icons.Default.Share,
                             isOutlined = true,
-                            onClick = onDismiss,
-                            modifier = Modifier.weight(1f)
-                        )
-                        VanijyaButton(
-                            text = if (isImporting) "Importing…" else "Import ($validTotal)",
-                            icon = Icons.Default.UploadFile,
-                            enabled = preview != null && validTotal > 0 && !isImporting,
-                            onClick = {
-                                isImporting = true
-                                props.onCommitVyaparImport(preview!!, duplicatePolicy) { res ->
-                                    isImporting = false
-                                    res.onSuccess {
-                                        result = it
-                                        snackbar.show("Vyapar data imported in one transaction", VanijyaSnackbarType.SUCCESS)
-                                    }.onFailure {
-                                        snackbar.show(it.message ?: "Vyapar import failed", VanijyaSnackbarType.ERROR)
-                                    }
-                                }
-                            },
+                            onClick = { shareErrorCsv(result!!.errorCsvFile!!) },
                             modifier = Modifier.weight(1f),
-                            testTag = "vyapar_commit_import_btn"
+                            testTag = "vyapar_share_error_csv_btn"
                         )
                     }
+                    VanijyaButton(
+                        text = "Done",
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                        testTag = "vyapar_done_btn"
+                    )
+                } else {
+                    VanijyaButton(
+                        text = "Cancel",
+                        isOutlined = true,
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f)
+                    )
+                    VanijyaButton(
+                        text = if (isImporting) "Importing…" else "Import ($validTotal)",
+                        icon = Icons.Default.UploadFile,
+                        enabled = preview != null && validTotal > 0 && !isImporting,
+                        onClick = {
+                            isImporting = true
+                            props.onCommitVyaparImport(preview!!, duplicatePolicy) { res ->
+                                isImporting = false
+                                res.onSuccess {
+                                    result = it
+                                    snackbar.show("Vyapar data imported in one transaction", VanijyaSnackbarType.SUCCESS)
+                                }.onFailure {
+                                    snackbar.show(it.message ?: "Vyapar import failed", VanijyaSnackbarType.ERROR)
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        testTag = "vyapar_commit_import_btn"
+                    )
                 }
             }
         }

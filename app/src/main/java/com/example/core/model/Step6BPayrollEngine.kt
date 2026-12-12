@@ -123,15 +123,15 @@ object Step6BConstants {
             overtimeMultiplierBps = 15_000, // 1.50x
             lateDaysPerHalfDay = 0,
             paydayOfMonth = 5,
-            pfEnabled = true,
+            pfEnabled = false,
             pfEmployeeBps = 1_200,
             pfEmployerBps = 1_200,
             pfWageCeilingPaise = 1_500_000L, // Rs 15,000
-            esiEnabled = true,
+            esiEnabled = false,
             esiEmployeeBps = 75,
             esiEmployerBps = 325,
             esiGrossCeilingPaise = 2_100_000L, // Rs 21,000
-            ptEnabled = true,
+            ptEnabled = false,
             ptSlabsJson = PayrollEngine.serializePtSlabs(defaultPtSlabs),
             notes = STATUTORY_DISCLAIMER,
             isActive = true,
@@ -649,19 +649,22 @@ object PayrollEngine {
             it.name.equals("TDS", ignoreCase = true) || it.name.contains("Income Tax", ignoreCase = true)
         }
 
-        // PF: applied on min(earnedBasic, pfWageCeilingPaise) if enabled in settings & configured on employee (or positive rate)
-        val pfBasePaise = if (setting.pfWageCeilingPaise > 0L) {
+        // PF: only applied when explicitly entered on the employee (never auto-deducted or auto-filled for zero lines)
+        val pfBasePaise = if (setting.pfEnabled && setting.pfWageCeilingPaise > 0L) {
             min(earnedBasicPaise, setting.pfWageCeilingPaise)
         } else {
             earnedBasicPaise
         }
         val computedPfEmp = when {
-            !setting.pfEnabled || grossEarningsPaise <= 0L -> 0L
+            grossEarningsPaise <= 0L -> 0L
             pfStructLine != null -> when (pfStructLine.mode) {
                 SalaryComponentMode.FIXED -> pfStructLine.amountPaise.coerceAtLeast(0L)
                 SalaryComponentMode.PERCENT -> {
-                    val bps = if (pfStructLine.percentBps > 0) pfStructLine.percentBps else setting.pfEmployeeBps
-                    roundDiv(pfBasePaise * bps.toLong(), 10_000L)
+                    if (pfStructLine.percentBps > 0) {
+                        roundDiv(pfBasePaise * pfStructLine.percentBps.toLong(), 10_000L)
+                    } else {
+                        0L
+                    }
                 }
             }
             else -> 0L
@@ -673,33 +676,39 @@ object PayrollEngine {
             0L
         }
 
-        // ESI: applied on grossEarnings ONLY when gross <= esiGrossCeilingPaise (when ceiling > 0)
-        val esiEligible = setting.esiEnabled && grossEarningsPaise > 0L &&
-            (setting.esiGrossCeilingPaise <= 0L || grossEarningsPaise <= setting.esiGrossCeilingPaise)
+        // ESI: only applied when explicitly entered on the employee (respects statutory ceiling when ESI setting is on)
+        val esiWithinCeiling = !setting.esiEnabled || setting.esiGrossCeilingPaise <= 0L || grossEarningsPaise <= setting.esiGrossCeilingPaise
+        val esiEligible = grossEarningsPaise > 0L && esiWithinCeiling
         val computedEsiEmp = when {
             !esiEligible -> 0L
             esiStructLine != null -> when (esiStructLine.mode) {
                 SalaryComponentMode.FIXED -> esiStructLine.amountPaise.coerceAtLeast(0L)
                 SalaryComponentMode.PERCENT -> {
-                    val bps = if (esiStructLine.percentBps > 0) esiStructLine.percentBps else setting.esiEmployeeBps
-                    roundDiv(grossEarningsPaise * bps.toLong(), 10_000L)
+                    if (esiStructLine.percentBps > 0) {
+                        roundDiv(grossEarningsPaise * esiStructLine.percentBps.toLong(), 10_000L)
+                    } else {
+                        0L
+                    }
                 }
             }
             else -> 0L
         }
         val esiEmployeePaise = (override?.esiEmployeeOverridePaise ?: computedEsiEmp).coerceAtLeast(0L)
-        val esiEmployerPaise = if (esiEmployeePaise > 0L && esiEligible) {
+        val esiEmployerPaise = if (esiEmployeePaise > 0L && setting.esiEnabled && esiEligible) {
             roundDiv(grossEarningsPaise * setting.esiEmployerBps.toLong(), 10_000L)
         } else {
             0L
         }
 
-        // PT: uses explicit employee PT amount if set > 0, else editable PT slabs when PT is enabled
+        // PT: uses explicit employee PT amount if entered > 0, else editable PT slabs only when company PT setting is ON
         val computedPt = when {
-            !setting.ptEnabled || grossEarningsPaise <= 0L -> 0L
+            grossEarningsPaise <= 0L -> 0L
             ptStructLine != null && ptStructLine.mode == SalaryComponentMode.FIXED && ptStructLine.amountPaise > 0L ->
                 ptStructLine.amountPaise
-            else -> computeProfessionalTaxPaise(grossEarningsPaise, setting)
+            ptStructLine != null && ptStructLine.mode == SalaryComponentMode.PERCENT && ptStructLine.percentBps > 0 ->
+                roundDiv(earnedBasicPaise * ptStructLine.percentBps.toLong(), 10_000L)
+            setting.ptEnabled -> computeProfessionalTaxPaise(grossEarningsPaise, setting)
+            else -> 0L
         }
         val ptPaise = (override?.ptOverridePaise ?: computedPt).coerceAtLeast(0L)
 

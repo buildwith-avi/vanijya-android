@@ -10,18 +10,37 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface CoreDao {
 
-    // Companies
-    @Query("SELECT * FROM company WHERE is_deleted = 0 ORDER BY created_at ASC")
+    // Companies (active only: excludes soft-deleted firms in 30-day Recently Deleted)
+    @Query("SELECT * FROM company WHERE is_deleted = 0 AND deleted_at_ms IS NULL ORDER BY created_at ASC")
     fun observeCompanies(): Flow<List<CompanyEntity>>
 
-    @Query("SELECT * FROM company WHERE is_deleted = 0 ORDER BY created_at ASC")
+    @Query("SELECT * FROM company WHERE is_deleted = 0 AND deleted_at_ms IS NULL ORDER BY created_at ASC")
     suspend fun getCompaniesNow(): List<CompanyEntity>
 
-    @Query("SELECT * FROM company WHERE id = :companyId AND is_deleted = 0 LIMIT 1")
+    @Query("SELECT * FROM company WHERE id = :companyId AND is_deleted = 0 AND deleted_at_ms IS NULL LIMIT 1")
     fun observeCompanyById(companyId: String): Flow<CompanyEntity?>
+
+    @Query("SELECT * FROM company WHERE id = :companyId LIMIT 1")
+    suspend fun getCompanyByIdAny(companyId: String): CompanyEntity?
+
+    @Query("SELECT * FROM company WHERE is_deleted = 1 AND deleted_at_ms IS NOT NULL ORDER BY deleted_at_ms DESC")
+    fun observeRecentlyDeletedCompanies(): Flow<List<CompanyEntity>>
+
+    @Query("SELECT * FROM company WHERE is_deleted = 1 AND deleted_at_ms IS NOT NULL ORDER BY deleted_at_ms DESC")
+    suspend fun getRecentlyDeletedCompaniesNow(): List<CompanyEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCompany(company: CompanyEntity)
+
+    // Minimal Global Firm Activity Log (no business data)
+    @Query("SELECT * FROM firm_activity_log ORDER BY created_at DESC LIMIT 50")
+    fun observeFirmActivityLogs(): Flow<List<FirmActivityLogEntity>>
+
+    @Query("SELECT * FROM firm_activity_log ORDER BY created_at DESC LIMIT 50")
+    suspend fun getFirmActivityLogsNow(): List<FirmActivityLogEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertFirmActivityLog(log: FirmActivityLogEntity)
 
     // Users
     @Query("SELECT * FROM app_user WHERE company_id = :companyId AND is_deleted = 0 ORDER BY created_at ASC")

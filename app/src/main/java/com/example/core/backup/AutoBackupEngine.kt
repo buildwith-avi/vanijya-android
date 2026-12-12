@@ -584,9 +584,22 @@ class AutoBackupWorker(
 
         val db = app.databaseInstance ?: DatabaseModule.provideVanijyaDatabase(applicationContext)
         val companies = runCatching { db.coreDao().getCompaniesNow() }.getOrDefault(emptyList())
-        val activeBiz = companies.firstOrNull { it.id == prefs.activeCompanyId }?.businessName
-            ?: companies.firstOrNull()?.businessName
-            ?: "Business"
+        if (companies.isEmpty()) return Result.success()
+        val matchedActive = companies.firstOrNull { it.id == prefs.activeCompanyId }
+        val targetFirm = matchedActive ?: companies.first()
+        if (matchedActive == null) {
+            runCatching {
+                com.example.core.notifications.VanijyaNotificationCenter.postNotification(
+                    context = applicationContext,
+                    channel = com.example.core.notifications.VanijyaNotificationChannel.BACKUP,
+                    notificationId = 8841,
+                    title = "Auto-backup switched to ${targetFirm.businessName}",
+                    body = "Your previous default firm was removed. Scheduled backups now continue with ${targetFirm.businessName}.",
+                    alertRoute = com.example.core.notifications.VanijyaDeepLinks.BACKUP_RESTORE
+                )
+            }
+        }
+        val activeBiz = targetFirm.businessName.ifBlank { "Business" }
 
         val nowMs = System.currentTimeMillis()
         return when (val outcome = AutoBackupEngine.runAutoBackup(

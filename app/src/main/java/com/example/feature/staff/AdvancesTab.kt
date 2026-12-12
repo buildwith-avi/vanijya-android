@@ -62,9 +62,14 @@ import com.example.core.designsystem.FilterSpec
 import com.example.core.designsystem.GlassCard
 import com.example.core.designsystem.GlassSheet
 import com.example.core.designsystem.GlassSubScreen
+import com.example.core.designsystem.StatGrid
+import com.example.core.designsystem.StatGridItem
 import com.example.core.designsystem.StatusChip
+import com.example.core.designsystem.VanijyaExtendedFab
 import com.example.core.designsystem.VanijyaSnackbarType
+import com.example.core.designsystem.vanijyaFabInsets
 import com.example.core.designsystem.vanijyaFilterChipColors
+import com.example.core.designsystem.vanijyaTabListBottomPadding
 import com.example.core.model.AdvanceScheduleItem
 import com.example.core.model.Money
 import com.example.core.model.PayrollEngine
@@ -160,8 +165,13 @@ fun AdvancesTabContent(
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("advances_tab_list"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 104.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 8.dp,
+                bottom = vanijyaTabListBottomPadding(extraFabSpace = true)
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
                 GlassCard(
@@ -170,23 +180,32 @@ fun AdvancesTabContent(
                     accentTint = AmberSale,
                     contentPadding = PaddingValues(14.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Total Given", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            AmountText(Money(totalGiven), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), decimals = decimals, masked = hideAmounts)
-                        }
-                        Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("Recovered", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            AmountText(Money(totalRecovered), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = EmeraldPrimary, decimals = decimals, masked = hideAmounts)
-                        }
-                        Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                            Text("Remaining", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            AmountText(Money(totalRemaining), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = if (totalRemaining > 0L) CoralError else EmeraldPrimary, decimals = decimals, masked = hideAmounts)
-                        }
+                    val fmtAmt: (Long) -> String = { paise ->
+                        if (hideAmounts) "₹ ••••" else Money(paise).formatIndian(decimals = decimals)
                     }
+                    StatGrid(
+                        items = listOf(
+                            StatGridItem(
+                                value = fmtAmt(totalGiven),
+                                label = "Total given",
+                                testTag = "advances_stat_given"
+                            ),
+                            StatGridItem(
+                                value = fmtAmt(totalRecovered),
+                                label = "Recovered",
+                                valueColor = EmeraldPrimary,
+                                testTag = "advances_stat_recovered"
+                            ),
+                            StatGridItem(
+                                value = fmtAmt(totalRemaining),
+                                label = "Remaining",
+                                valueColor = if (totalRemaining > 0L) CoralError else EmeraldPrimary,
+                                testTag = "advances_stat_remaining"
+                            )
+                        ),
+                        columns = 3,
+                        testTag = "advances_summary_stat_grid"
+                    )
                 }
             }
 
@@ -291,13 +310,13 @@ fun AdvancesTabContent(
             }
         }
 
-        ExtendedFloatingActionButton(
+        VanijyaExtendedFab(
             onClick = onOpenAddAdvance,
-            icon = { Icon(Icons.Default.Add, contentDescription = null) },
-            text = { Text("Add Advance") },
+            icon = Icons.Default.Add,
+            text = "Add Advance",
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = 92.dp)
+                .vanijyaFabInsets()
                 .testTag("add_advance_fab")
         )
     }

@@ -170,7 +170,7 @@
     <string name="settings_reset_app">Reset App</string>
     <string name="settings_sec_about">10. About</string>
     <string name="settings_works_offline">Works fully offline</string>
-    <string name="settings_privacy_note">100% Local Privacy Guarantee: Vanijya has zero network permissions. All business ledgers, GST records, and payroll data stay encrypted on this device via SQLCipher 256-bit AES and Android Keystore.</string>
+    <string name="settings_privacy_note">100% Local Privacy Guarantee: Vanijya works completely offline without internet access. All business ledgers, GST records, and payroll data stay encrypted on this phone.</string>
 
     <!-- Common Actions, Dialogs, Statuses, PDF & Backup -->
     <string name="action_save">Save</string>

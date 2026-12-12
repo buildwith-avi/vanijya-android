@@ -132,11 +132,14 @@ import com.example.core.database.TxnTaxLineEntity
 import com.example.core.designsystem.AmountText
 import com.example.core.designsystem.DocumentCard
 import com.example.core.designsystem.GlassCard
+import com.example.core.designsystem.GlassCardFlat
 import com.example.core.designsystem.GlassSheet
 import com.example.core.designsystem.GlassSubScreen
+import com.example.core.designsystem.VanijyaBottomSheet
+import com.example.core.designsystem.bringIntoViewOnFocus
 import com.example.core.designsystem.InvoiceRow
 import com.example.core.designsystem.SectionHeader
-import com.example.core.designsystem.SegmentedTabs
+import com.example.core.designsystem.EqualSegmentedTabs
 import com.example.core.designsystem.LocalVanijyaSnackbar
 import com.example.core.designsystem.StatusChip
 import com.example.core.designsystem.VanijyaAddButton
@@ -1201,7 +1204,7 @@ fun SalesFoundationScreen(
                             "${it.prefix}${it.nextNumber.toString().padStart(it.paddingDigits, '0')}"
                         } ?: "${invoicePrefix}0001"
                         Text(
-                            text = "Next: $nextInvNo • ${activeCompany?.gstMode ?: "REGULAR_GST"} • Offline GST Engine",
+                            text = "Next: $nextInvNo • ${com.example.core.designsystem.friendlyGstModeLabel(activeCompany?.gstMode)} • Offline GST",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1287,7 +1290,7 @@ fun SalesFoundationScreen(
 
             // 2. Segmented Tabs: Sales, Purchases, Quotations, Orders, Challans, Returns, Payments
             item(key = "billing_segmented_tabs") {
-                SegmentedTabs(
+                EqualSegmentedTabs(
                     tabs = segments,
                     selectedIndex = selectedSegment,
                     onTabSelected = { selectedSegment = it },
@@ -1952,6 +1955,7 @@ fun SalesFoundationScreen(
         // Top bar & sheets state
         var showTopThreeDotMenu by remember { mutableStateOf(false) }
         var showQuickAddPartyDialog by remember { mutableStateOf(false) }
+        var showPartyPickerScreen by remember { mutableStateOf(false) }
         var showBarcodeQuickScanDialog by remember { mutableStateOf(false) }
         var showUnsavedChangesDialog by remember { mutableStateOf(false) }
         var hasUnsavedChanges by remember { mutableStateOf(false) }
@@ -2599,25 +2603,31 @@ fun SalesFoundationScreen(
         Surface(
             color = MaterialTheme.colorScheme.background,
             contentColor = MaterialTheme.colorScheme.onBackground,
+            tonalElevation = 0.dp,
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("shared_voucher_builder_screen")
         ) {
+            Box(modifier = Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier.fillMaxSize()
             ) {
                 // ====================================================================
-                // 1. TOP BAR: [X]  New Sale (or New Purchase / New Quotation...)  [Draft] [Save] [...]
+                // 1. OPAQUE TOP BAR: [X] New Sale / New Purchase... [Draft] [Save] [...]
                 // ====================================================================
-                SectionCard(
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    cornerRadius = 20.dp,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                        .testTag("builder_opaque_top_bar")
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -2751,6 +2761,7 @@ fun SalesFoundationScreen(
                         }
                     }
                 }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                 // ====================================================================
                 // 2. ONE SCROLLING COLUMN OF CARDS (12dp gaps, 16dp screen margins, 24dp radius)
@@ -3033,7 +3044,8 @@ fun SalesFoundationScreen(
                                 SupplierBillPhotoHelper.deletePhoto(billPhotoUri)
                                 billPhotoUri = ""
                                 hasUnsavedChanges = true
-                            }
+                            },
+                            onOpenPartyPicker = { showPartyPickerScreen = true }
                         )
                     }
 
@@ -3554,10 +3566,9 @@ fun SalesFoundationScreen(
                     onCancel = handleAttemptClose
                 )
             }
-        }
 
         // ====================================================================
-        // ITEM EDIT / ADD BOTTOM SHEET (ItemEditSheet)
+        // FULL-SCREEN ITEM PICKER & LINE EDITOR PAGE (VanijyaFormScreen overlay)
         // ====================================================================
         if (showLineEditorDialog) {
             val isEditingExistingLine = editingLineIndex in draftLines.indices
@@ -3593,6 +3604,37 @@ fun SalesFoundationScreen(
                 } else null
             )
         }
+
+        // ====================================================================
+        // FULL-SCREEN PARTY PICKER PAGE (VanijyaFormScreen overlay)
+        // ====================================================================
+        if (showPartyPickerScreen) {
+            FullScreenPartyPickerPage(
+                roleLabel = if (isPurchaseVariant(selectedDocType)) "Supplier" else "Customer",
+                parties = activeParties,
+                selectedPartyId = selectedPartyId,
+                hideAmounts = hideAmounts,
+                decimals = decimals,
+                onSelectParty = { party ->
+                    selectedPartyId = party.id
+                    customPartyName = party.name
+                    customPartyGstin = party.gstin
+                    placeOfSupplyStateCode = party.stateCode.ifBlank { supplierStateCode }
+                    dueDaysOffset = party.creditDays
+                    paymentTerms = "${party.creditDays} Days Credit"
+                    validationError = null
+                    hasUnsavedChanges = true
+                    showPartyPickerScreen = false
+                },
+                onAddNewParty = {
+                    showPartyPickerScreen = false
+                    showQuickAddPartyDialog = true
+                },
+                onDismiss = { showPartyPickerScreen = false }
+            )
+        }
+            } // end Box(fillMaxSize) inside builder Surface
+        } // end builder Surface
 
         // ====================================================================
         // QUICK BARCODE / SKU SCANNER & LOOKUP SHEET
@@ -3808,83 +3850,97 @@ fun SalesFoundationScreen(
             var qName by remember { mutableStateOf("") }
             var qPhone by remember { mutableStateOf("") }
             var qGstin by remember { mutableStateOf("") }
-            AlertDialog(
+            VanijyaBottomSheet(
                 onDismissRequest = { showQuickAddPartyDialog = false },
-                containerColor = MaterialTheme.colorScheme.surface,
-                titleContentColor = MaterialTheme.colorScheme.onSurface,
-                textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                title = { Text("Quick Add Party", color = MaterialTheme.colorScheme.onSurface) },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = qName,
-                            onValueChange = { qName = it },
-                            label = { Text("Customer / Supplier Name") },
-                            singleLine = true,
-                            colors = vanijyaTextFieldColors(),
-                            modifier = Modifier.testTag("quick_add_party_name_input")
-                        )
-                        OutlinedTextField(
-                            value = qPhone,
-                            onValueChange = { qPhone = it.filter(Char::isDigit).take(10) },
-                            label = { Text("Phone (10 digits)") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            colors = vanijyaTextFieldColors()
-                        )
-                        OutlinedTextField(
-                            value = qGstin,
-                            onValueChange = { qGstin = it.uppercase().take(15) },
-                            label = { Text("GSTIN (Optional)") },
-                            singleLine = true,
-                            colors = vanijyaTextFieldColors()
-                        )
-                    }
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            if (qName.isNotBlank()) {
-                                val now = System.currentTimeMillis()
-                                val companyId = activeCompany?.id ?: "local"
-                                val newPartyId = UUID.randomUUID().toString()
-                                val stateCode = if (qGstin.length >= 2) qGstin.take(2) else (activeCompany?.stateCode ?: "27")
-                                val stateName = Validators.indianStateMap[stateCode] ?: "Maharashtra"
-                                val newParty = PartyEntity(
-                                    id = newPartyId,
-                                    companyId = companyId,
-                                    name = qName.trim(),
-                                    partyType = if (isPurchaseVariant(selectedDocType)) "SUPPLIER" else "CUSTOMER",
-                                    phone = qPhone,
-                                    gstin = qGstin,
-                                    pan = Validators.extractPanFromGstin(qGstin) ?: "",
-                                    stateCode = stateCode,
-                                    stateName = stateName,
-                                    groupId = "${companyId}_grp_retail",
-                                    groupName = "Retail Customers",
-                                    createdAt = now,
-                                    updatedAt = now
-                                )
-                                onQuickAddParty(newParty, emptyList(), emptyList())
-                                selectedPartyId = newPartyId
-                                customPartyName = newParty.name
-                                customPartyGstin = newParty.gstin
-                                placeOfSupplyStateCode = stateCode
-                                hasUnsavedChanges = true
-                                showQuickAddPartyDialog = false
-                            }
-                        },
-                        modifier = Modifier.testTag("quick_add_party_save_btn")
+                title = "Quick Add Party",
+                subtitle = "Saves to Party Master and selects immediately on this bill",
+                sheetTestTag = "quick_add_party_sheet",
+                bottomBar = {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text("Save & Select", fontWeight = FontWeight.Bold)
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showQuickAddPartyDialog = false }) {
-                        Text("Cancel")
+                        VanijyaButton(
+                            text = "Cancel",
+                            isOutlined = true,
+                            onClick = { showQuickAddPartyDialog = false },
+                            modifier = Modifier.weight(1f)
+                        )
+                        VanijyaButton(
+                            text = "Save & Select",
+                            onClick = {
+                                if (qName.isNotBlank()) {
+                                    val now = System.currentTimeMillis()
+                                    val companyId = activeCompany?.id ?: "local"
+                                    val newPartyId = UUID.randomUUID().toString()
+                                    val stateCode = if (qGstin.length >= 2) qGstin.take(2) else (activeCompany?.stateCode ?: "27")
+                                    val stateName = Validators.indianStateMap[stateCode] ?: "Maharashtra"
+                                    val newParty = PartyEntity(
+                                        id = newPartyId,
+                                        companyId = companyId,
+                                        name = qName.trim(),
+                                        partyType = if (isPurchaseVariant(selectedDocType)) "SUPPLIER" else "CUSTOMER",
+                                        phone = qPhone,
+                                        gstin = qGstin,
+                                        pan = Validators.extractPanFromGstin(qGstin) ?: "",
+                                        stateCode = stateCode,
+                                        stateName = stateName,
+                                        groupId = "${companyId}_grp_retail",
+                                        groupName = "Retail Customers",
+                                        createdAt = now,
+                                        updatedAt = now
+                                    )
+                                    onQuickAddParty(newParty, emptyList(), emptyList())
+                                    selectedPartyId = newPartyId
+                                    customPartyName = newParty.name
+                                    customPartyGstin = newParty.gstin
+                                    placeOfSupplyStateCode = stateCode
+                                    hasUnsavedChanges = true
+                                    showQuickAddPartyDialog = false
+                                }
+                            },
+                            modifier = Modifier.weight(1.2f),
+                            testTag = "quick_add_party_save_btn"
+                        )
                     }
                 }
-            )
+            ) {
+                OutlinedTextField(
+                    value = qName,
+                    onValueChange = { qName = it },
+                    label = { Text("Customer / Supplier Name") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = vanijyaTextFieldColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bringIntoViewOnFocus()
+                        .testTag("quick_add_party_name_input")
+                )
+                OutlinedTextField(
+                    value = qPhone,
+                    onValueChange = { qPhone = it.filter(Char::isDigit).take(10) },
+                    label = { Text("Phone (10 digits)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = vanijyaTextFieldColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bringIntoViewOnFocus()
+                )
+                OutlinedTextField(
+                    value = qGstin,
+                    onValueChange = { qGstin = it.uppercase().take(15) },
+                    label = { Text("GSTIN (Optional)") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = vanijyaTextFieldColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bringIntoViewOnFocus()
+                )
+            }
         }
     }
 
@@ -4731,7 +4787,7 @@ fun SalesFoundationScreen(
                 )
             } else {
                 cheques.filter { !it.isDeleted }.forEach { chq ->
-                    GlassCard(
+                    GlassCardFlat(
                         modifier = Modifier.fillMaxWidth(),
                         cornerRadius = 18.dp,
                         accentTint = when (chq.status) {
@@ -4864,7 +4920,7 @@ fun SalesFoundationScreen(
             subtitle = "Auto-generate standing GST invoices & trigger local Android notifications offline"
         ) {
             recurringTemplates.filter { !it.isDeleted }.forEach { tpl ->
-                GlassCard(
+                GlassCardFlat(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 18.dp,
                     accentTint = VioletPrimary,

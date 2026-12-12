@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -64,10 +65,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -153,6 +159,7 @@ fun SettingsRow(
     iconTint: Color = MaterialTheme.colorScheme.primary,
     showChevron: Boolean = true,
     highlighted: Boolean = false,
+    enabled: Boolean = true,
     trailingContent: (@Composable () -> Unit)? = null,
     testTag: String? = null,
     onClick: (() -> Unit)? = null
@@ -170,7 +177,8 @@ fun SettingsRow(
         .fillMaxWidth()
         .defaultMinSize(minHeight = 56.dp)
         .background(highlightBg)
-        .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+        .then(if (onClick != null && enabled) Modifier.clickable(onClick = onClick) else Modifier)
+        .alpha(if (enabled) 1f else 0.46f)
         .padding(horizontal = 16.dp, vertical = 10.dp)
         .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
 
@@ -247,6 +255,7 @@ fun SettingsSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     icon: ImageVector? = null,
     highlighted: Boolean = false,
+    enabled: Boolean = true,
     testTag: String? = null
 ) {
     val highlightBg by animateColorAsState(
@@ -263,7 +272,8 @@ fun SettingsSwitchRow(
             .fillMaxWidth()
             .defaultMinSize(minHeight = 56.dp)
             .background(highlightBg)
-            .clickable { onCheckedChange(!checked) }
+            .then(if (enabled) Modifier.clickable { onCheckedChange(!checked) } else Modifier)
+            .alpha(if (enabled) 1f else 0.46f)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -310,7 +320,8 @@ fun SettingsSwitchRow(
         }
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            enabled = enabled,
+            onCheckedChange = { if (enabled) onCheckedChange(it) },
             colors = vanijyaSwitchColors(),
             modifier = if (testTag != null) Modifier.testTag(testTag) else Modifier
         )
@@ -330,6 +341,7 @@ fun <T> SettingsDropdownRow(
     helperText: String? = null,
     icon: ImageVector? = null,
     highlighted: Boolean = false,
+    enabled: Boolean = true,
     testTag: String? = null
 ) {
     var sheetOpen by remember { mutableStateOf(false) }
@@ -339,8 +351,9 @@ fun <T> SettingsDropdownRow(
         summary = if (helperText.isNullOrBlank()) currentValueLabel else "$currentValueLabel • $helperText",
         icon = icon,
         highlighted = highlighted,
+        enabled = enabled,
         testTag = testTag,
-        onClick = { sheetOpen = true }
+        onClick = if (enabled) ({ sheetOpen = true }) else null
     )
 
     if (sheetOpen) {
@@ -801,8 +814,13 @@ fun InvoiceAccentColorPickerSheet(
     selectedTemplate: PdfTemplate,
     onSelectColor: (PdfAccentColor) -> Unit,
     onToggleBlackAndWhite: (Boolean) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    logoUri: String? = null
 ) {
+    val context = LocalContext.current
+    val logoBitmap = remember(logoUri) {
+        com.example.core.pdf.CompanyMediaProcessor.loadCompanyBitmapSafe(context, logoUri, 128)
+    }
     val activeHeaderColor = if (blackAndWhite) PdfPaperMonochromeHeader else Color(selectedColor.colorInt)
     val activeTintColor = if (blackAndWhite) PdfPaperMonochromeTint else Color(selectedColor.colorInt).copy(alpha = 0.12f)
 
@@ -828,9 +846,19 @@ fun InvoiceAccentColorPickerSheet(
                         .clip(RoundedCornerShape(8.dp))
                         .background(activeTintColor)
                         .padding(horizontal = 10.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (logoBitmap != null && selectedTemplate != PdfTemplate.LETTERHEAD) {
+                        Image(
+                            bitmap = logoBitmap.asImageBitmap(),
+                            contentDescription = "Business logo preview",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                        )
+                    }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = businessName.ifBlank { "Shree Ganesh Traders" },
@@ -970,8 +998,13 @@ fun InvoiceTemplateThumbnailStrip(
     selectedTemplate: PdfTemplate,
     accentColorInt: Int,
     blackAndWhite: Boolean,
-    onSelectTemplate: (PdfTemplate) -> Unit
+    onSelectTemplate: (PdfTemplate) -> Unit,
+    logoUri: String? = null
 ) {
+    val context = LocalContext.current
+    val logoBitmap = remember(logoUri) {
+        com.example.core.pdf.CompanyMediaProcessor.loadCompanyBitmapSafe(context, logoUri, 96)
+    }
     val accent = if (blackAndWhite) PdfPaperMonochromeHeader else Color(accentColorInt)
     val glass = LocalVanijyaGlass.current
 
@@ -1018,26 +1051,91 @@ fun InvoiceTemplateThumbnailStrip(
                             modifier = Modifier.fillMaxSize(),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            // Top header variation per template
+                            // Top header variation per template (with live business logo when configured)
                             when (tpl) {
                                 PdfTemplate.LETTERHEAD -> {
                                     Spacer(modifier = Modifier.height(14.dp))
                                     Box(Modifier.fillMaxWidth().height(2.dp).background(accent))
                                 }
                                 PdfTemplate.MODERN -> {
-                                    Box(Modifier.fillMaxWidth().height(16.dp).clip(RoundedCornerShape(3.dp)).background(accent))
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(16.dp)
+                                            .clip(RoundedCornerShape(3.dp))
+                                            .background(accent)
+                                            .padding(horizontal = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        if (logoBitmap != null) {
+                                            Image(
+                                                bitmap = logoBitmap.asImageBitmap(),
+                                                contentDescription = null,
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier
+                                                    .size(11.dp)
+                                                    .clip(RoundedCornerShape(2.dp))
+                                                    .background(PdfPaperSurface)
+                                            )
+                                        }
+                                        Box(Modifier.weight(1f).height(4.dp).background(BrandOnDarkSurface.copy(alpha = 0.7f)))
+                                    }
                                 }
                                 PdfTemplate.MINIMAL -> {
-                                    Box(Modifier.fillMaxWidth(0.55f).height(5.dp).background(PdfPaperMonochromeHeader))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        if (logoBitmap != null) {
+                                            Image(
+                                                bitmap = logoBitmap.asImageBitmap(),
+                                                contentDescription = null,
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier.size(10.dp).clip(RoundedCornerShape(2.dp))
+                                            )
+                                        }
+                                        Box(Modifier.fillMaxWidth(0.55f).height(5.dp).background(PdfPaperMonochromeHeader))
+                                    }
                                     Box(Modifier.fillMaxWidth().height(1.dp).background(PdfPaperBorder))
                                 }
                                 PdfTemplate.THERMAL_80MM, PdfTemplate.THERMAL_58MM -> {
-                                    Box(Modifier.fillMaxWidth().height(6.dp).background(PdfPaperMonochromeHeader))
+                                    if (logoBitmap != null) {
+                                        Image(
+                                            bitmap = logoBitmap.asImageBitmap(),
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier
+                                                .size(12.dp)
+                                                .align(Alignment.CenterHorizontally)
+                                                .clip(RoundedCornerShape(2.dp))
+                                        )
+                                    }
+                                    Box(Modifier.fillMaxWidth().height(5.dp).background(PdfPaperMonochromeHeader))
                                     Box(Modifier.fillMaxWidth().height(1.dp).background(PdfPaperDivider))
                                 }
                                 else -> {
-                                    Box(Modifier.fillMaxWidth().height(10.dp).background(accent.copy(alpha = 0.2f)))
-                                    Box(Modifier.fillMaxWidth().height(6.dp).background(accent))
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(12.dp)
+                                            .background(accent.copy(alpha = 0.2f))
+                                            .padding(horizontal = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        if (logoBitmap != null) {
+                                            Image(
+                                                bitmap = logoBitmap.asImageBitmap(),
+                                                contentDescription = null,
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier.size(10.dp).clip(RoundedCornerShape(2.dp))
+                                            )
+                                        }
+                                        Box(Modifier.weight(1f).height(4.dp).background(accent.copy(alpha = 0.55f)))
+                                    }
+                                    Box(Modifier.fillMaxWidth().height(5.dp).background(accent))
                                 }
                             }
                             // Simulated table lines

@@ -69,6 +69,7 @@ import com.example.core.designsystem.FilterBar
 import com.example.core.designsystem.FilterOption
 import com.example.core.designsystem.FilterSpec
 import com.example.core.designsystem.GlassCard
+import com.example.core.designsystem.GlassCardFlat
 import com.example.core.designsystem.GlassSheet
 import com.example.core.designsystem.GlassSubScreen
 import com.example.core.designsystem.LocalVanijyaSnackbar
@@ -541,7 +542,7 @@ fun BankReconciliationSubScreen(
                 Text("No uncleared book entries left to match.", style = MaterialTheme.typography.bodyMedium)
             } else {
                 candidates.forEach { entry ->
-                    GlassCard(
+                    GlassCardFlat(
                         modifier = Modifier.fillMaxWidth(),
                         cornerRadius = 16.dp,
                         contentPadding = PaddingValues(12.dp),
@@ -611,33 +612,31 @@ private fun BankCsvImportSheet(
         title = "Offline CSV Reconciliation",
         subtitle = "100% local matching for ${account.accountName}",
         bottomBar = {
-            BottomActionBar {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                VanijyaButton(
+                    text = "Close",
+                    onClick = onDismiss,
+                    isOutlined = true,
+                    modifier = Modifier.weight(1f)
+                )
+                if (matchResult == null) {
                     VanijyaButton(
-                        text = "Close",
-                        onClick = onDismiss,
-                        isOutlined = true,
-                        modifier = Modifier.weight(1f)
+                        text = "Auto-Match Rows",
+                        onClick = onRunAutoMatch,
+                        enabled = csvGrid.isNotEmpty(),
+                        modifier = Modifier.weight(1f),
+                        testTag = "csv_run_automatch_btn"
                     )
-                    if (matchResult == null) {
-                        VanijyaButton(
-                            text = "Auto-Match Rows",
-                            onClick = onRunAutoMatch,
-                            enabled = csvGrid.isNotEmpty(),
-                            modifier = Modifier.weight(1f),
-                            testTag = "csv_run_automatch_btn"
-                        )
-                    } else if (matchResult.matchedPairs.isNotEmpty()) {
-                        VanijyaButton(
-                            text = "Clear ${matchResult.matchedPairs.size} Matched",
-                            onClick = { onConfirmMatches(matchResult) },
-                            modifier = Modifier.weight(1f),
-                            testTag = "csv_confirm_matches_btn"
-                        )
-                    }
+                } else if (matchResult.matchedPairs.isNotEmpty()) {
+                    VanijyaButton(
+                        text = "Clear ${matchResult.matchedPairs.size} Matched",
+                        onClick = { onConfirmMatches(matchResult) },
+                        modifier = Modifier.weight(1f),
+                        testTag = "csv_confirm_matches_btn"
+                    )
                 }
             }
         }
@@ -715,7 +714,7 @@ private fun BankCsvImportSheet(
             // Preview First 3 Rows
             val previewRows = csvGrid.drop(if (mapping.hasHeaderRow) 1 else 0).take(3)
             if (previewRows.isNotEmpty()) {
-                GlassCard(
+                GlassCardFlat(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 16.dp,
                     contentPadding = PaddingValues(10.dp)
@@ -748,7 +747,7 @@ private fun BankCsvImportSheet(
             )
 
             matchResult.matchedPairs.forEach { pair ->
-                GlassCard(
+                GlassCardFlat(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 14.dp,
                     accentTint = EmeraldPrimary,
@@ -783,7 +782,7 @@ private fun BankCsvImportSheet(
                     color = AmberSale
                 )
                 matchResult.unmatchedCsvRows.forEach { row ->
-                    GlassCard(
+                    GlassCardFlat(
                         modifier = Modifier.fillMaxWidth(),
                         cornerRadius = 14.dp,
                         contentPadding = PaddingValues(10.dp)

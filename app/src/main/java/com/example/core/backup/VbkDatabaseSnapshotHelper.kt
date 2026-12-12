@@ -242,6 +242,52 @@ object VbkDatabaseSnapshotHelper {
         }
     }
 
+    /**
+     * Prunes a plain SQLite backup snapshot in-place so it contains ONLY rows belonging to
+     * [targetCompanyId], producing a self-contained single-firm backup archive that can be
+     * restored as a new business on any device.
+     */
+    fun prunePlainSnapshotToSingleCompany(
+        plainDbFile: File,
+        targetCompanyId: String
+    ) {
+        SQLiteDatabase.openDatabase(plainDbFile.absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use { plain ->
+            val tables = listUserTables(plain)
+            plain.beginTransaction()
+            try {
+                tables.forEach { table ->
+                    if (table == "firm_activity_log") {
+                        plain.execSQL("DELETE FROM `firm_activity_log`")
+                        return@forEach
+                    }
+                    val cols = hashSetOf<String>()
+                    plain.rawQuery("PRAGMA table_info(`$table`)", null).use { c ->
+                        while (c.moveToNext()) cols += c.getString(1)
+                    }
+                    when {
+                        table == "company" -> {
+                            plain.execSQL("DELETE FROM `company` WHERE id != ?", arrayOf(targetCompanyId))
+                            // Ensure the backed-up single firm is active inside the backup
+                            runCatching {
+                                plain.execSQL(
+                                    "UPDATE `company` SET is_deleted = 0, deleted_at_ms = NULL WHERE id = ?",
+                                    arrayOf(targetCompanyId)
+                                )
+                            }
+                        }
+                        "company_id" in cols -> {
+                            plain.execSQL("DELETE FROM `$table` WHERE company_id != ?", arrayOf(targetCompanyId))
+                        }
+                    }
+                }
+                plain.setTransactionSuccessful()
+            } finally {
+                if (plain.inTransaction()) plain.endTransaction()
+            }
+            runCatching { plain.execSQL("VACUUM") }
+        }
+    }
+
     private fun isSqlCipherDatabase(db: SupportSQLiteDatabase): Boolean {
         return runCatching {
             db.query("PRAGMA cipher_version").use { c ->
@@ -420,7 +466,8 @@ object VbkDatabaseSnapshotHelper {
      */
     fun collectUserMediaFiles(
         context: Context,
-        plainDbFile: File
+        plainDbFile: File,
+        singleCompanyOnlyId: String? = null
     ): List<VbkMediaEntry> {
         val filesDir = context.filesDir.canonicalFile
         val seenCanonical = linkedSetOf<String>()
@@ -457,11 +504,18 @@ object VbkDatabaseSnapshotHelper {
             }
         }
 
-        // 1. Scan all designated user media subdirectories inside filesDir
-        VbkConstants.INCLUDED_MEDIA_DIRS.forEach { dirName ->
-            val dir = File(filesDir, dirName)
-            if (dir.exists() && dir.isDirectory) {
-                dir.walkTopDown().filter { it.isFile }.forEach { f -> addIfEligible(f) }
+        // 1. Scan designated user media subdirectories inside filesDir (scoped when backing up a single firm)
+        if (singleCompanyOnlyId.isNullOrBlank()) {
+            VbkConstants.INCLUDED_MEDIA_DIRS.forEach { dirName ->
+                val dir = File(filesDir, dirName)
+                if (dir.exists() && dir.isDirectory) {
+                    dir.walkTopDown().filter { it.isFile }.forEach { f -> addIfEligible(f) }
+                }
+            }
+        } else {
+            val singleCompanyMediaDir = File(filesDir, "company_media/$singleCompanyOnlyId")
+            if (singleCompanyMediaDir.exists() && singleCompanyMediaDir.isDirectory) {
+                singleCompanyMediaDir.walkTopDown().filter { it.isFile }.forEach { f -> addIfEligible(f) }
             }
         }
 

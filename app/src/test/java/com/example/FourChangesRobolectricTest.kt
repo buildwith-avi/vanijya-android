@@ -338,8 +338,10 @@ class FourChangesRobolectricTest {
         // On Dashboard, floating bottom navigation bar IS displayed
         composeTestRule.onNodeWithTag("bottom_nav_home").assertIsDisplayed()
 
-        // Navigate to Settings via top bar gear icon -> floating bottom bar must be GONE
-        composeTestRule.onNodeWithTag("home_top_bar_settings_btn").performClick()
+        // Navigate to Settings via Avatar menu -> floating bottom bar must be GONE
+        composeTestRule.onNodeWithTag("dashboard_profile_avatar").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("avatar_menu_settings").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("settings_company_card").assertIsDisplayed()
         composeTestRule.onNodeWithTag("bottom_nav_home").assertDoesNotExist()

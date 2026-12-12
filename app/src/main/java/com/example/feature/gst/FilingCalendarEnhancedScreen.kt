@@ -45,6 +45,7 @@ import com.example.core.designsystem.FilterDropdownChip
 import com.example.core.designsystem.FilterOption
 import com.example.core.designsystem.FilterSpec
 import com.example.core.designsystem.GlassCard
+import com.example.core.designsystem.GlassCardFlat
 import com.example.core.designsystem.GlassSheet
 import com.example.core.designsystem.GlassSubScreen
 import com.example.core.designsystem.StatusChip
@@ -368,94 +369,92 @@ fun FilingCalendarEnhancedScreen(
             title = "Mark Return as Filed",
             subtitle = "${target.returnType} • ${target.periodLabel}",
             bottomBar = {
-                BottomActionBar {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        VanijyaButton(
-                            text = "Save Draft",
-                            isOutlined = true,
-                            onClick = {
-                                val endCal = java.util.Calendar.getInstance().apply { timeInMillis = target.periodEndMs }
-                                val endYr = endCal.get(java.util.Calendar.YEAR)
-                                val endMo = endCal.get(java.util.Calendar.MONTH) + 1
-                                val period = GstPeriod(
-                                    periodKey = target.periodKey,
-                                    label = target.periodLabel,
-                                    fyLabel = fyLabel,
-                                    fpCode = "%02d%04d".format(endMo, endYr),
-                                    startMs = target.periodStartMs,
-                                    endMs = target.periodEndMs,
-                                    isQuarterly = target.periodKey.contains("-Q"),
-                                    endYear = endYr,
-                                    endMonth1Based = endMo
-                                )
-                                val snap = GstFilingCalendarEngine.buildFrozenSnapshot(
-                                    companyId = companyId,
-                                    period = period,
-                                    returnType = target.returnType,
-                                    status = GstConstants.STATUS_DRAFT,
-                                    arn = arnInput.trim(),
-                                    filedDateMs = 0L,
-                                    notes = notesInput.trim(),
-                                    setting = setting,
-                                    allTransactions = data.transactions,
-                                    allTxnLines = data.txnLines,
-                                    allTxnTaxLines = data.txnTaxLines,
-                                    allTxnLinks = data.txnLinks,
-                                    allPayments = data.payments,
-                                    allExpenses = data.expenses
-                                )
-                                callbacks.onSaveReturnSnapshot(snap) {
-                                    snackbarController.show("Saved ${target.returnType} draft snapshot", VanijyaSnackbarType.INFO)
-                                    filingTarget = null
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                            testTag = "calendar_save_draft_btn"
-                        )
-                        VanijyaButton(
-                            text = "Mark as Filed",
-                            icon = Icons.Default.CheckCircle,
-                            onClick = {
-                                val parsedFiledMs = runCatching { dateFmt.parse(filedDateText.trim())?.time }.getOrNull() ?: nowMs
-                                val endCal = java.util.Calendar.getInstance().apply { timeInMillis = target.periodEndMs }
-                                val endYr = endCal.get(java.util.Calendar.YEAR)
-                                val endMo = endCal.get(java.util.Calendar.MONTH) + 1
-                                val period = GstPeriod(
-                                    periodKey = target.periodKey,
-                                    label = target.periodLabel,
-                                    fyLabel = fyLabel,
-                                    fpCode = "%02d%04d".format(endMo, endYr),
-                                    startMs = target.periodStartMs,
-                                    endMs = target.periodEndMs,
-                                    isQuarterly = target.periodKey.contains("-Q"),
-                                    endYear = endYr,
-                                    endMonth1Based = endMo
-                                )
-                                val snap = GstFilingCalendarEngine.buildFrozenSnapshot(
-                                    companyId = companyId,
-                                    period = period,
-                                    returnType = target.returnType,
-                                    status = GstConstants.STATUS_FILED,
-                                    arn = arnInput.trim(),
-                                    filedDateMs = parsedFiledMs,
-                                    notes = notesInput.trim(),
-                                    setting = setting,
-                                    allTransactions = data.transactions,
-                                    allTxnLines = data.txnLines,
-                                    allTxnTaxLines = data.txnTaxLines,
-                                    allTxnLinks = data.txnLinks,
-                                    allPayments = data.payments,
-                                    allExpenses = data.expenses
-                                )
-                                callbacks.onSaveReturnSnapshot(snap) {
-                                    snackbarController.show("Marked ${target.returnType} (${target.periodLabel}) Filed", VanijyaSnackbarType.SUCCESS)
-                                    filingTarget = null
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                            testTag = "calendar_mark_filed_confirm_btn"
-                        )
-                    }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    VanijyaButton(
+                        text = "Save Draft",
+                        isOutlined = true,
+                        onClick = {
+                            val endCal = java.util.Calendar.getInstance().apply { timeInMillis = target.periodEndMs }
+                            val endYr = endCal.get(java.util.Calendar.YEAR)
+                            val endMo = endCal.get(java.util.Calendar.MONTH) + 1
+                            val period = GstPeriod(
+                                periodKey = target.periodKey,
+                                label = target.periodLabel,
+                                fyLabel = fyLabel,
+                                fpCode = "%02d%04d".format(endMo, endYr),
+                                startMs = target.periodStartMs,
+                                endMs = target.periodEndMs,
+                                isQuarterly = target.periodKey.contains("-Q"),
+                                endYear = endYr,
+                                endMonth1Based = endMo
+                            )
+                            val snap = GstFilingCalendarEngine.buildFrozenSnapshot(
+                                companyId = companyId,
+                                period = period,
+                                returnType = target.returnType,
+                                status = GstConstants.STATUS_DRAFT,
+                                arn = arnInput.trim(),
+                                filedDateMs = 0L,
+                                notes = notesInput.trim(),
+                                setting = setting,
+                                allTransactions = data.transactions,
+                                allTxnLines = data.txnLines,
+                                allTxnTaxLines = data.txnTaxLines,
+                                allTxnLinks = data.txnLinks,
+                                allPayments = data.payments,
+                                allExpenses = data.expenses
+                            )
+                            callbacks.onSaveReturnSnapshot(snap) {
+                                snackbarController.show("Saved ${target.returnType} draft snapshot", VanijyaSnackbarType.INFO)
+                                filingTarget = null
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        testTag = "calendar_save_draft_btn"
+                    )
+                    VanijyaButton(
+                        text = "Mark as Filed",
+                        icon = Icons.Default.CheckCircle,
+                        onClick = {
+                            val parsedFiledMs = runCatching { dateFmt.parse(filedDateText.trim())?.time }.getOrNull() ?: nowMs
+                            val endCal = java.util.Calendar.getInstance().apply { timeInMillis = target.periodEndMs }
+                            val endYr = endCal.get(java.util.Calendar.YEAR)
+                            val endMo = endCal.get(java.util.Calendar.MONTH) + 1
+                            val period = GstPeriod(
+                                periodKey = target.periodKey,
+                                label = target.periodLabel,
+                                fyLabel = fyLabel,
+                                fpCode = "%02d%04d".format(endMo, endYr),
+                                startMs = target.periodStartMs,
+                                endMs = target.periodEndMs,
+                                isQuarterly = target.periodKey.contains("-Q"),
+                                endYear = endYr,
+                                endMonth1Based = endMo
+                            )
+                            val snap = GstFilingCalendarEngine.buildFrozenSnapshot(
+                                companyId = companyId,
+                                period = period,
+                                returnType = target.returnType,
+                                status = GstConstants.STATUS_FILED,
+                                arn = arnInput.trim(),
+                                filedDateMs = parsedFiledMs,
+                                notes = notesInput.trim(),
+                                setting = setting,
+                                allTransactions = data.transactions,
+                                allTxnLines = data.txnLines,
+                                allTxnTaxLines = data.txnTaxLines,
+                                allTxnLinks = data.txnLinks,
+                                allPayments = data.payments,
+                                allExpenses = data.expenses
+                            )
+                            callbacks.onSaveReturnSnapshot(snap) {
+                                snackbarController.show("Marked ${target.returnType} (${target.periodLabel}) Filed", VanijyaSnackbarType.SUCCESS)
+                                filingTarget = null
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        testTag = "calendar_mark_filed_confirm_btn"
+                    )
                 }
             }
         ) {
@@ -506,7 +505,7 @@ fun FilingCalendarEnhancedScreen(
                 modifier = Modifier.fillMaxWidth().testTag("post_filing_diff_sheet"),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 16.dp, contentPadding = PaddingValues(12.dp)) {
+                GlassCardFlat(modifier = Modifier.fillMaxWidth(), cornerRadius = 16.dp, contentPadding = PaddingValues(12.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         GstKeyValueLine(
                             "Taxable (Filed → Now)",
@@ -548,7 +547,7 @@ fun FilingCalendarEnhancedScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     diff.changedDocs.forEach { ch ->
-                        GlassCard(
+                        GlassCardFlat(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
@@ -599,7 +598,7 @@ fun FilingCalendarEnhancedScreen(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 rules.forEach { rule ->
-                    GlassCard(
+                    GlassCardFlat(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {

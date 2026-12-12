@@ -964,8 +964,8 @@ object VbkRestoreEngine {
             try {
                 targetTables.forEach { table ->
                     if (table !in sourceTables) return@forEach
-                    // Skip backup/restore history logs when adding as a second business
-                    if (table == "backup_log" || table == "restore_log") return@forEach
+                    // Skip global device-level history logs when adding as a second business
+                    if (table == "backup_log" || table == "restore_log" || table == "firm_activity_log") return@forEach
                     val targetCols = getTableColumnNames(targetDb, table).toSet()
                     sourceDb.query("SELECT * FROM `$table`").use { cursor ->
                         val cols = (0 until cursor.columnCount)

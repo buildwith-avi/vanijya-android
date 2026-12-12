@@ -36,7 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.database.ExpenseEntity
-import com.example.core.designsystem.SegmentedTabs
+import com.example.core.designsystem.EqualSegmentedTabs
 import com.example.core.model.BankAccountCalculator
 import com.example.core.model.CashBookCalculator
 import com.example.core.model.Money
@@ -227,12 +227,11 @@ fun CashBankFoundationScreen(
             }
         }
 
-        // Scrollable SegmentedTabs: Cash Book, Bank, Expenses, Loans
-        SegmentedTabs(
+        // Equal 4-Segment Tabs: Cash Book, Bank, Expenses, Loans
+        EqualSegmentedTabs(
             tabs = tabs.map { it.label },
             selectedIndex = selectedTabIndex,
             onTabSelected = { selectedTabIndex = it },
-            scrollable = true,
             testTagPrefix = "cash_bank_tab",
             modifier = Modifier
                 .fillMaxWidth()

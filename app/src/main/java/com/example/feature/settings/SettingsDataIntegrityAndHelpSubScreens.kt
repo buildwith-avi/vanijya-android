@@ -186,7 +186,7 @@ fun DataIntegritySubScreen(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         val sizeKb = (integrityReport.databaseSizeBytes / 1024L).coerceAtLeast(1L)
                         Text(
-                            text = "Schema v${integrityReport.schemaVersion} • Encrypted SQLCipher vault (${sizeKb} KB)",
+                            text = "Format v${integrityReport.schemaVersion} • Encrypted local data (${sizeKb} KB)",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -519,7 +519,7 @@ object OfflineHelpCatalog {
             id = "help_backup_restore",
             category = "Backup & Security",
             title = "How Encrypted Offline Backups (.vbk) & Restore Work",
-            summary = "Move your entire SQLCipher vault and photos to a new phone without any cloud server.",
+            summary = "Move your entire business data and photos to a new phone without any cloud server.",
             steps = listOf(
                 "Open Settings > Data > Backup and Restore and tap Back up now.",
                 "Set a backup password (AES-256-GCM + Argon2id/PBKDF2) and save the .vbk file anywhere via Android's file picker (USB, SD card, Drive, or WhatsApp to self).",
@@ -565,7 +565,7 @@ object OfflineHelpCatalog {
             summary = "Your books never leave your device unless you explicitly share a file.",
             steps = listOf(
                 "Vanijya requests zero INTERNET permission — verified automatically at every build.",
-                "Live data is encrypted at rest with SQLCipher using an Android Keystore key, plus optional Hide Amounts, Block Screenshots, and Lock-screen Widget Privacy.",
+                "Live data is encrypted on your phone with 256-bit protection, plus optional Hide Amounts, Block Screenshots, and Lock-screen Widget Privacy.",
                 "Wrong PIN attempts trigger persistent exponential-backoff cooldowns that survive app restarts."
             ),
             keywords = "privacy offline internet permission security sqlcipher keystore pin lock rate limit widget",

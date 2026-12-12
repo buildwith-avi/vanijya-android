@@ -20,6 +20,8 @@ import com.example.core.database.BudgetEntity
 import com.example.core.database.CashEntryEntity
 import com.example.core.database.CompanyEntity
 import com.example.core.database.CoreRepository
+import com.example.core.database.FirmActivityLogEntity
+import com.example.core.database.FirmDataSummary
 import com.example.core.database.EmployeeDocumentEntity
 import com.example.core.database.EmployeeEntity
 import com.example.core.database.ExpenseCategoryEntity
@@ -129,6 +131,12 @@ class VanijyaViewModel @Inject constructor(
     val appPrefs: StateFlow<AppPreferencesState> = repository.appPrefs
 
     val companies: StateFlow<List<CompanyEntity>> = repository.observeCompanies()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val recentlyDeletedCompanies: StateFlow<List<CompanyEntity>> = repository.observeRecentlyDeletedCompanies()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val firmActivityLogs: StateFlow<List<FirmActivityLogEntity>> = repository.observeFirmActivityLogs()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val users: StateFlow<List<AppUserEntity>> = appPrefs
@@ -869,7 +877,9 @@ class VanijyaViewModel @Inject constructor(
     val dataIntegrityReport: StateFlow<com.example.core.database.DataIntegrityReport?> =
         _dataIntegrityReport.asStateFlow()
 
-    private val _isVaultLocked = MutableStateFlow(repository.appPrefs.value.onboardingCompleted)
+    private val _isVaultLocked = MutableStateFlow(
+        repository.appPrefs.value.onboardingCompleted && repository.appPrefs.value.appLockEnabled
+    )
     val isVaultLocked: StateFlow<Boolean> = _isVaultLocked.asStateFlow()
 
     private val _pinErrorMessage = MutableStateFlow<String?>(null)
@@ -910,9 +920,11 @@ class VanijyaViewModel @Inject constructor(
     }
 
     fun onAppBackgrounded() {
+        val prefs = appPrefs.value
+        if (!prefs.appLockEnabled) return
         lastBackgroundTimestampMs = System.currentTimeMillis()
-        if (appPrefs.value.onboardingCompleted &&
-            appPrefs.value.autoLockTimeout == AutoLockTimeout.IMMEDIATELY
+        if (prefs.onboardingCompleted &&
+            prefs.autoLockTimeout == AutoLockTimeout.IMMEDIATELY
         ) {
             _isVaultLocked.value = true
             syncWidgetLockState(true)
@@ -922,6 +934,13 @@ class VanijyaViewModel @Inject constructor(
     fun onAppResumed() {
         refreshPinRateLimitStatus()
         val prefs = appPrefs.value
+        if (!prefs.appLockEnabled) {
+            if (_isVaultLocked.value) {
+                _isVaultLocked.value = false
+                syncWidgetLockState(false)
+            }
+            return
+        }
         if (!prefs.onboardingCompleted || lastBackgroundTimestampMs == 0L) return
         val elapsed = System.currentTimeMillis() - lastBackgroundTimestampMs
         if (elapsed >= prefs.autoLockTimeout.timeoutMs) {
@@ -931,8 +950,45 @@ class VanijyaViewModel @Inject constructor(
     }
 
     fun lockVaultNow() {
+        if (!appPrefs.value.appLockEnabled) return
         _isVaultLocked.value = true
         syncWidgetLockState(true)
+    }
+
+    fun setAppLockEnabled(enabled: Boolean) {
+        repository.updatePreferences {
+            it.copy(
+                appLockEnabled = enabled,
+                appLockTipDismissed = if (enabled) true else it.appLockTipDismissed
+            )
+        }
+        if (!enabled) {
+            _isVaultLocked.value = false
+            syncWidgetLockState(false)
+        }
+        viewModelScope.launch {
+            _hasAppLockConfigured.value = repository.hasAppLockConfigured()
+            repository.recordSecurityAuditEvent(
+                action = if (enabled) "APP_LOCK_ENABLED" else "APP_LOCK_DISABLED",
+                summary = if (enabled) "App lock turned on" else "App lock turned off"
+            )
+        }
+    }
+
+    fun createPinAndEnableAppLock(
+        newPin: String,
+        enableBiometric: Boolean,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        viewModelScope.launch {
+            val (ok, msg) = repository.createOwnerPinAndEnableLock(newPin, enableBiometric)
+            _hasAppLockConfigured.value = repository.hasAppLockConfigured()
+            onResult(ok, msg)
+        }
+    }
+
+    fun dismissAppLockTip() {
+        repository.updatePreferences { it.copy(appLockTipDismissed = true) }
     }
 
     fun unlockWithBiometric() {
@@ -1015,10 +1071,12 @@ class VanijyaViewModel @Inject constructor(
                 signatureUri = form.signatureUri,
                 ownerPin = form.ownerPin,
                 biometricEnabled = form.biometricEnabled,
-                languageCode = form.languageCode
+                languageCode = form.languageCode,
+                appLockEnabled = form.appLockEnabled
             )
-            _isVaultLocked.value = true
-            syncWidgetLockState(true)
+            _hasAppLockConfigured.value = repository.hasAppLockConfigured()
+            _isVaultLocked.value = form.appLockEnabled
+            syncWidgetLockState(form.appLockEnabled)
         }
     }
 
@@ -1035,6 +1093,73 @@ class VanijyaViewModel @Inject constructor(
     fun switchCompany(company: CompanyEntity) {
         viewModelScope.launch {
             repository.switchCompany(company)
+        }
+    }
+
+    fun inspectFirmData(companyId: String, onResult: (FirmDataSummary) -> Unit) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val summary = repository.inspectFirmData(companyId)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                onResult(summary)
+            }
+        }
+    }
+
+    fun backupSingleFirm(
+        company: CompanyEntity,
+        destinationUri: android.net.Uri?,
+        password: CharArray?,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val res = repository.backupSingleFirm(company, destinationUri, password)
+            password?.fill('\u0000')
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                res.onSuccess { b ->
+                    onResult(true, "Saved ${b.fileName}")
+                }.onFailure { err ->
+                    onResult(false, err.message ?: "Backup failed")
+                }
+            }
+        }
+    }
+
+    fun softDeleteFirm(companyId: String, onResult: (Boolean, String) -> Unit) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val res = repository.softDeleteFirm(companyId, appPrefs.value.activeUserRole)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                res.onSuccess { s ->
+                    onResult(true, "Moved ${s.businessName} to Recently deleted (30 days)")
+                }.onFailure { err ->
+                    onResult(false, err.message ?: "Could not delete firm")
+                }
+            }
+        }
+    }
+
+    fun restoreFirm(companyId: String, onResult: (Boolean, String) -> Unit) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val res = repository.restoreFirm(companyId, appPrefs.value.activeUserRole)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                res.onSuccess { name ->
+                    onResult(true, "Restored $name")
+                }.onFailure { err ->
+                    onResult(false, err.message ?: "Could not restore firm")
+                }
+            }
+        }
+    }
+
+    fun permanentlyDeleteFirm(companyId: String, onResult: (Boolean, String) -> Unit) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val res = repository.permanentlyDeleteFirm(companyId, appPrefs.value.activeUserRole)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                res.onSuccess {
+                    onResult(true, "Firm permanently deleted")
+                }.onFailure { err ->
+                    onResult(false, err.message ?: "Could not delete firm")
+                }
+            }
         }
     }
 

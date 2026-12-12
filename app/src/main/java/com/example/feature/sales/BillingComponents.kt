@@ -100,11 +100,20 @@ import com.example.core.database.ItemEntity
 import com.example.core.database.PartyEntity
 import com.example.core.database.TaxRateEntity
 import com.example.core.database.TxnEntity
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.runtime.CompositionLocalProvider
 import com.example.core.designsystem.AmountText
 import com.example.core.designsystem.BottomActionBar
+import com.example.core.designsystem.GlassCardFlat
 import com.example.core.designsystem.GlassSheet
+import com.example.core.designsystem.LocalInsideGlassContainer
 import com.example.core.designsystem.VanijyaAddButton
+import com.example.core.designsystem.VanijyaBottomSheet
 import com.example.core.designsystem.VanijyaButton
+import com.example.core.designsystem.VanijyaFormScreen
+import com.example.core.designsystem.bringIntoViewOnFocus
 import com.example.core.designsystem.vanijyaFilterChipColors
 import com.example.core.designsystem.vanijyaTextFieldColors
 import com.example.core.model.CreditLimitCheckResult
@@ -218,27 +227,20 @@ fun billingScreenTitle(docType: String, editingDocNumber: String? = null): Strin
 }
 
 /**
- * Helper to format primary sticky save button CTA label with live Grand Total.
+ * Helper to format primary sticky save button CTA label concisely (total is already shown on the left).
  */
-fun stickySaveButtonLabel(docType: String, formattedTotal: String): String = when (docType) {
-    SalesDocTypes.TAX_INVOICE, SalesDocTypes.CASH_SALE, SalesDocTypes.BILL_OF_SUPPLY ->
-        "Save & Generate Invoice ($formattedTotal)"
-    SalesDocTypes.PURCHASE_BILL ->
-        "Save Purchase Bill ($formattedTotal)"
-    SalesDocTypes.ESTIMATE, SalesDocTypes.PROFORMA ->
-        "Save Quotation ($formattedTotal)"
-    SalesDocTypes.SALE_ORDER ->
-        "Save Sale Order ($formattedTotal)"
-    SalesDocTypes.PURCHASE_ORDER ->
-        "Save Purchase Order ($formattedTotal)"
-    SalesDocTypes.DELIVERY_CHALLAN ->
-        "Save Delivery Challan ($formattedTotal)"
-    SalesDocTypes.CREDIT_NOTE ->
-        "Save Sale Return ($formattedTotal)"
-    SalesDocTypes.DEBIT_NOTE ->
-        "Save Purchase Return ($formattedTotal)"
-    else ->
-        "Save Voucher ($formattedTotal)"
+fun stickySaveButtonLabel(docType: String, formattedTotal: String = ""): String = when (docType) {
+    SalesDocTypes.TAX_INVOICE -> "Save invoice"
+    SalesDocTypes.CASH_SALE -> "Save cash sale"
+    SalesDocTypes.BILL_OF_SUPPLY -> "Save bill"
+    SalesDocTypes.PURCHASE_BILL -> "Save purchase bill"
+    SalesDocTypes.ESTIMATE, SalesDocTypes.PROFORMA -> "Save quotation"
+    SalesDocTypes.SALE_ORDER -> "Save sale order"
+    SalesDocTypes.PURCHASE_ORDER -> "Save purchase order"
+    SalesDocTypes.DELIVERY_CHALLAN -> "Save challan"
+    SalesDocTypes.CREDIT_NOTE -> "Save sale return"
+    SalesDocTypes.DEBIT_NOTE -> "Save purchase return"
+    else -> "Save voucher"
 }
 
 fun isPurchaseVariant(docType: String): Boolean =
@@ -263,7 +265,7 @@ fun shouldShowPaymentCard(docType: String): Boolean =
 fun SectionCard(
     modifier: Modifier = Modifier,
     sectionTitle: String? = null,
-    cornerRadius: Dp = 24.dp,
+    cornerRadius: Dp = 22.dp,
     accentBorderColor: Color? = null,
     contentPadding: PaddingValues = PaddingValues(16.dp),
     headerTrailing: (@Composable () -> Unit)? = null,
@@ -271,22 +273,20 @@ fun SectionCard(
 ) {
     val glass = LocalVanijyaGlass.current
     val shape = RoundedCornerShape(cornerRadius)
-    val cardFill = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
-    val borderColor = accentBorderColor?.copy(alpha = 0.45f) ?: glass.borderGradientStart
+    // Editor & form cards use solid opaque MaterialTheme container color (no tonalElevation/shadow bleed).
+    val cardFill = if (glass.isDark) {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLowest
+    }
+    val borderColor = accentBorderColor?.copy(alpha = 0.55f) ?: MaterialTheme.colorScheme.outlineVariant
 
-    Surface(
-        color = cardFill,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = shape,
-        tonalElevation = 4.dp,
-        shadowElevation = 2.dp,
-        modifier = modifier
-            .clip(shape)
-            .border(width = 1.dp, color = borderColor, shape = shape)
-    ) {
+    CompositionLocalProvider(LocalInsideGlassContainer provides true) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
+            modifier = modifier
+                .clip(shape)
+                .background(cardFill, shape)
+                .border(width = 1.dp, color = borderColor, shape = shape)
                 .padding(contentPadding)
         ) {
             if (!sectionTitle.isNullOrBlank() || headerTrailing != null) {
@@ -715,6 +715,7 @@ fun PartyCard(
     billPhotoUri: String = "",
     onAttachBillPhoto: () -> Unit = {},
     onRemoveBillPhoto: () -> Unit = {},
+    onOpenPartyPicker: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val isPurchase = isPurchaseVariant(docType)
@@ -810,10 +811,23 @@ fun PartyCard(
                     )
                 },
                 leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = "Search $partyRoleLabel"
-                    )
+                    if (onOpenPartyPicker != null) {
+                        IconButton(
+                            onClick = onOpenPartyPicker,
+                            modifier = Modifier.testTag("party_card_browse_all_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = "Browse all ${partyRoleLabel.lowercase()}s",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Search $partyRoleLabel"
+                        )
+                    }
                 },
                 singleLine = true,
                 isError = hasValidationError,
@@ -821,6 +835,7 @@ fun PartyCard(
                 colors = vanijyaTextFieldColors(),
                 modifier = Modifier
                     .weight(1.25f)
+                    .bringIntoViewOnFocus()
                     .testTag("builder_party_name_input")
             )
             OutlinedTextField(
@@ -832,6 +847,7 @@ fun PartyCard(
                 colors = vanijyaTextFieldColors(),
                 modifier = Modifier
                     .weight(0.85f)
+                    .bringIntoViewOnFocus()
                     .testTag("builder_party_gstin_input")
             )
         }
@@ -869,12 +885,13 @@ fun PartyCard(
         // 3. Selected Party Details Box (Phone | GSTIN | State | Outstanding Balance)
         if (selectedParty != null || partyNameInput.isNotBlank()) {
             Spacer(modifier = Modifier.height(8.dp))
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+            val summaryShape = RoundedCornerShape(14.dp)
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clip(summaryShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow, summaryShape)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, summaryShape)
                     .testTag("selected_party_summary_box")
             ) {
                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
@@ -1366,50 +1383,61 @@ fun ItemLineCard(
         }
     )
 
+    val cardShape = RoundedCornerShape(20.dp)
+    val foregroundFill = if (glass.isDark) {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLowest
+    }
+
     SwipeToDismissBox(
         state = dismissState,
         enableDismissFromStartToEnd = false,
         backgroundContent = {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(CoralError.copy(alpha = 0.22f))
-                    .padding(horizontal = 20.dp),
-                contentAlignment = Alignment.CenterEnd
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Delete,
-                        contentDescription = "Delete item line",
-                        tint = CoralError
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Remove",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = CoralError
-                    )
+            // Only compose swipe-to-delete background while actively dragging — NEVER at rest!
+            val isSwiping = dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart ||
+                dismissState.targetValue == SwipeToDismissBoxValue.EndToStart
+            if (isSwiping) {
+                val dragAlpha = dismissState.progress.coerceIn(0.15f, 1f)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(cardShape)
+                        .background(CoralError.copy(alpha = 0.22f * dragAlpha), cardShape)
+                        .padding(horizontal = 20.dp),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = "Delete item line",
+                            tint = CoralError.copy(alpha = dragAlpha)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Remove",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = CoralError.copy(alpha = dragAlpha)
+                        )
+                    }
                 }
             }
         },
         modifier = modifier
     ) {
-        Surface(
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            shape = RoundedCornerShape(20.dp),
-            tonalElevation = 3.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .border(1.dp, glass.borderGradientStart, RoundedCornerShape(20.dp))
-                .combinedClickable(
-                    onClick = onEditClick,
-                    onLongClick = onLongClick
-                )
-                .testTag("builder_line_card_$index")
-        ) {
+        CompositionLocalProvider(LocalInsideGlassContainer provides true) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(cardShape)
+                    .background(foregroundFill, cardShape)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, cardShape)
+                    .combinedClickable(
+                        onClick = onEditClick,
+                        onLongClick = onLongClick
+                    )
+                    .testTag("builder_line_card_$index")
+            ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1607,6 +1635,7 @@ fun ItemLineCard(
                 }
             }
         }
+        }
     }
 }
 
@@ -1752,10 +1781,42 @@ fun ItemEditSheet(
     }
     val previewLineTotalPaise = previewTaxablePaise + previewTaxPaise
 
-    GlassSheet(
-        onDismissRequest = onDismiss,
+    VanijyaFormScreen(
         title = if (isEditingExistingLine) "Edit Item Line #${editingLineIndex + 1}" else "Add Item to Bill",
-        subtitle = "Search item catalog by name/code/barcode or enter a custom line item",
+        subtitle = "Pick from stock catalog or enter a custom item",
+        onBack = onDismiss,
+        screenTestTag = "fullscreen_item_picker_screen",
+        backButtonTestTag = "item_picker_back_btn",
+        titleTestTag = "item_picker_title",
+        scrollable = true,
+        topBarBottomContent = if (catalogItems.isNotEmpty()) {
+            {
+                OutlinedTextField(
+                    value = catalogSearchQuery,
+                    onValueChange = { catalogSearchQuery = it },
+                    label = { Text("Search item by name, SKU code, HSN or barcode", fontSize = 12.sp) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search catalog") },
+                    trailingIcon = {
+                        if (catalogSearchQuery.isNotEmpty()) {
+                            IconButton(onClick = { catalogSearchQuery = "" }) {
+                                Icon(
+                                    imageVector = Icons.Default.Clear,
+                                    contentDescription = "Clear item search"
+                                )
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = vanijyaTextFieldColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("item_picker_search_input")
+                )
+            }
+        } else {
+            null
+        },
         bottomBar = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1836,20 +1897,8 @@ fun ItemEditSheet(
             }
         }
     ) {
-        // 1. Searchable Item Picker
+        // 1. Matching Catalog Items (quick chips + compact rows when searching)
         if (catalogItems.isNotEmpty()) {
-            OutlinedTextField(
-                value = catalogSearchQuery,
-                onValueChange = { catalogSearchQuery = it },
-                label = { Text("Search item by name, SKU code, HSN or barcode", fontSize = 12.sp) },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search catalog") },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                colors = vanijyaTextFieldColors(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("item_picker_search_input")
-            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1894,14 +1943,20 @@ fun ItemEditSheet(
             if (selectedCatalogItem != null && selectedCatalogItem.itemType == "PRODUCT") {
                 val resQty = reservedQtyByItemId[selectedCatalogItem.id] ?: 0L
                 val availQty = selectedCatalogItem.currentStockQty - resQty
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (!isPurchase && previewQty > availQty) {
-                        CoralError.copy(alpha = 0.14f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                    },
-                    modifier = Modifier.fillMaxWidth()
+                val infoShape = RoundedCornerShape(10.dp)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(infoShape)
+                        .background(
+                            if (!isPurchase && previewQty > availQty) {
+                                CoralError.copy(alpha = 0.14f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerLow
+                            },
+                            infoShape
+                        )
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, infoShape)
                 ) {
                     Text(
                         text = "On hand: ${selectedCatalogItem.currentStockQty} ${selectedCatalogItem.primaryUnit}  |  Reserved (Orders): $resQty  |  Available: $availQty",
@@ -1927,6 +1982,7 @@ fun ItemEditSheet(
                 colors = vanijyaTextFieldColors(),
                 modifier = Modifier
                     .weight(1.4f)
+                    .bringIntoViewOnFocus()
                     .testTag("line_editor_name_input")
             )
             OutlinedTextField(
@@ -2312,11 +2368,11 @@ fun BillSummaryCard(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        // 2. Discount Row (Emerald with minus sign, dimmed when zero, [+ add discount] button)
+        // 2. Discount Row (Emerald with minus sign, dimmed text color when zero — no graphicsLayer .alpha patch)
+        val discountMutedAlpha = if (totalDiscountPaise == 0L) 0.65f else 1f
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .alpha(if (totalDiscountPaise == 0L) 0.62f else 1f)
                 .testTag("bill_summary_discount_row"),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
@@ -2328,14 +2384,13 @@ fun BillSummaryCard(
                 Text(
                     text = "Discount",
                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = discountMutedAlpha)
                 )
                 if (isEditable) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = EmeraldPrimary.copy(alpha = 0.14f),
+                    Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
+                            .background(EmeraldPrimary.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
                             .clickable { showDiscountInputRow = !showDiscountInputRow }
                             .testTag("bill_summary_add_discount_btn")
                     ) {
@@ -2369,7 +2424,7 @@ fun BillSummaryCard(
                     fontWeight = FontWeight.SemiBold,
                     fontFeatureSettings = "tnum"
                 ),
-                color = EmeraldPrimary
+                color = EmeraldPrimary.copy(alpha = discountMutedAlpha)
             )
         }
 
@@ -2491,14 +2546,16 @@ fun BillSummaryCard(
             )
         }
 
-        // Expandable Per-Rate GST Breakup Table
+        // Expandable Per-Rate GST Breakup Table (flat opaque tonal container, no rectangular patch)
         AnimatedVisibility(visible = taxBreakupExpanded) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            val breakupShape = RoundedCornerShape(14.dp)
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 8.dp)
+                    .clip(breakupShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow, breakupShape)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, breakupShape)
                     .testTag("bill_summary_tax_breakup_box")
             ) {
                 Column(
@@ -2558,11 +2615,11 @@ fun BillSummaryCard(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // 5. Other Charges (freight etc.) Row (dimmed when zero, [+ add] button)
+        // 5. Other Charges (freight etc.) Row (dimmed text color when zero — no graphicsLayer .alpha patch)
+        val chargesMutedAlpha = if (otherChargesPaise == 0L) 0.65f else 1f
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .alpha(if (otherChargesPaise == 0L) 0.62f else 1f)
                 .testTag("bill_summary_charges_row"),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
@@ -2574,14 +2631,13 @@ fun BillSummaryCard(
                 Text(
                     text = "Other charges (freight etc.)",
                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = chargesMutedAlpha)
                 )
                 if (isEditable) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                    Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
                             .clickable { showChargesInputRow = !showChargesInputRow }
                             .testTag("bill_summary_add_charge_btn")
                     ) {
@@ -2614,7 +2670,7 @@ fun BillSummaryCard(
                     fontSize = 15.sp,
                     fontFeatureSettings = "tnum"
                 ),
-                color = MaterialTheme.colorScheme.onSurface,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = chargesMutedAlpha),
                 masked = hideAmounts,
                 decimals = decimals
             )
@@ -2633,6 +2689,7 @@ fun BillSummaryCard(
                         colors = vanijyaTextFieldColors(),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .bringIntoViewOnFocus()
                             .testTag("bill_summary_freight_input")
                     )
                 }
@@ -2665,11 +2722,11 @@ fun BillSummaryCard(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        // 6. Round Off Row (dimmed when zero)
+        // 6. Round Off Row (dimmed text color when zero — no graphicsLayer .alpha patch)
+        val roundOffMutedAlpha = if (roundOffPaise == 0L) 0.62f else 1f
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .alpha(if (roundOffPaise == 0L) 0.55f else 1f)
                 .testTag("bill_summary_round_off_row"),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
@@ -2677,7 +2734,7 @@ fun BillSummaryCard(
             Text(
                 text = "Round off",
                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = roundOffMutedAlpha)
             )
             val signPrefix = if (roundOffPaise > 0L) "+" else if (roundOffPaise < 0L) "-" else ""
             Text(
@@ -2686,7 +2743,7 @@ fun BillSummaryCard(
                     fontSize = 14.sp,
                     fontFeatureSettings = "tnum"
                 ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = roundOffMutedAlpha)
             )
         }
 
@@ -3037,12 +3094,12 @@ fun StickyTotalBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Left: Total & Balance Due in Tabular Numerals
-            Column(modifier = Modifier.weight(0.85f)) {
+            // Left: Total & Balance Due in Tabular Numerals (space before amount)
+            Column(modifier = Modifier.weight(0.88f)) {
                 Text(
                     text = "Total $formattedTotal",
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 15.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         fontFeatureSettings = "tnum"
                     ),
@@ -3076,7 +3133,7 @@ fun StickyTotalBar(
 
             // Right: Primary Save CTA Button + [v] Dropdown Menu Button
             Row(
-                modifier = Modifier.weight(1.15f),
+                modifier = Modifier.weight(1.22f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
             ) {
@@ -3087,7 +3144,7 @@ fun StickyTotalBar(
                         containerColor = VioletPrimary,
                         contentColor = BrandOnDarkSurface
                     ),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     modifier = Modifier
                         .weight(1f)
                         .defaultMinSize(minHeight = 52.dp)
@@ -3097,11 +3154,10 @@ fun StickyTotalBar(
                         text = ctaText,
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFeatureSettings = "tnum"
+                            fontWeight = FontWeight.Bold
                         ),
-                        maxLines = 1,
-                        softWrap = false,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -3170,3 +3226,153 @@ fun StickyTotalBar(
         }
     }
 }
+
+/**
+ * Full-screen Party Picker page (replaces modal search sheets) with pinned search field inside the
+ * opaque top bar, a bounded [LazyColumn] of matching parties, and a pinned bottom action button.
+ */
+@Composable
+fun FullScreenPartyPickerPage(
+    roleLabel: String,
+    parties: List<PartyEntity>,
+    selectedPartyId: String,
+    hideAmounts: Boolean,
+    decimals: Int,
+    onSelectParty: (PartyEntity) -> Unit,
+    onAddNewParty: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    val filteredParties = remember(parties, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isBlank()) {
+            parties
+        } else {
+            parties.filter { p ->
+                p.name.contains(q, ignoreCase = true) ||
+                    p.phone.contains(q, ignoreCase = true) ||
+                    p.gstin.contains(q, ignoreCase = true) ||
+                    p.stateName.contains(q, ignoreCase = true)
+            }
+        }
+    }
+
+    VanijyaFormScreen(
+        title = "Select $roleLabel",
+        subtitle = "${filteredParties.size} matching ${roleLabel.lowercase()}s",
+        onBack = onDismiss,
+        screenTestTag = "fullscreen_party_picker_screen",
+        backButtonTestTag = "party_picker_back_btn",
+        titleTestTag = "party_picker_title",
+        scrollable = false,
+        topBarBottomContent = {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                label = { Text("Search $roleLabel by name, phone or GSTIN", fontSize = 12.sp) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search $roleLabel") },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(Icons.Default.Clear, contentDescription = "Clear search")
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = vanijyaTextFieldColors(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("party_picker_search_input")
+            )
+        },
+        bottomBar = {
+            VanijyaAddButton(
+                text = "New $roleLabel",
+                icon = Icons.Default.PersonAdd,
+                isOutlined = false,
+                onClick = onAddNewParty,
+                modifier = Modifier.fillMaxWidth(),
+                testTag = "party_picker_new_party_btn"
+            )
+        }
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (filteredParties.isEmpty()) {
+                item(key = "empty_party_picker") {
+                    Text(
+                        text = "No matching ${roleLabel.lowercase()}s found.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 24.dp)
+                    )
+                }
+            } else {
+                items(items = filteredParties, key = { it.id }) { party ->
+                    val isSelected = party.id == selectedPartyId
+                    GlassCardFlat(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("party_picker_row_${party.id}"),
+                        cornerRadius = 16.dp,
+                        accentTint = if (isSelected) EmeraldPrimary else null,
+                        contentPadding = PaddingValues(14.dp),
+                        onClick = { onSelectParty(party) }
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = party.name,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val meta = listOfNotNull(
+                                    party.phone.takeIf { it.isNotBlank() },
+                                    party.gstin.takeIf { it.isNotBlank() },
+                                    party.stateName.takeIf { it.isNotBlank() }
+                                ).joinToString(" • ")
+                                if (meta.isNotBlank()) {
+                                    Text(
+                                        text = meta,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(horizontalAlignment = Alignment.End) {
+                                AmountText(
+                                    amount = Money(abs(party.currentBalancePaise)),
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = if (party.currentBalancePaise >= 0L) EmeraldPrimary else CoralError,
+                                    masked = hideAmounts,
+                                    decimals = decimals
+                                )
+                                Text(
+                                    text = if (party.currentBalancePaise >= 0L) "To Collect" else "To Pay",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

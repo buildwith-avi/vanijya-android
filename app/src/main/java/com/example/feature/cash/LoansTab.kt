@@ -55,9 +55,12 @@ import com.example.core.database.LoanEntity
 import com.example.core.database.LoanScheduleEntity
 import com.example.core.designsystem.AmountText
 import com.example.core.designsystem.GlassCard
+import com.example.core.designsystem.GlassCardFlat
 import com.example.core.designsystem.GlassSheet
 import com.example.core.designsystem.GlassSubScreen
 import com.example.core.designsystem.LocalVanijyaSnackbar
+import com.example.core.designsystem.StatGrid
+import com.example.core.designsystem.StatGridItem
 import com.example.core.designsystem.StatusChip
 import com.example.core.designsystem.VanijyaButton
 import com.example.core.designsystem.VanijyaEmptyState
@@ -138,37 +141,16 @@ fun LoansTab(
             item(key = "loans_summary") {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Borrowed Outstanding", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                if (data.hideAmounts) {
-                                    Text("₹••••", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = CoralError)
-                                } else {
-                                    AmountText(
-                                        amount = Money(borrowedOutstanding),
-                                        decimals = data.decimals,
-                                        color = CoralError,
-                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-                                    )
-                                }
-                            }
-                            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                                Text("Lent Outstanding", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                if (data.hideAmounts) {
-                                    Text("₹••••", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = EmeraldPrimary)
-                                } else {
-                                    AmountText(
-                                        amount = Money(lentOutstanding),
-                                        decimals = data.decimals,
-                                        color = EmeraldPrimary,
-                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-                                    )
-                                }
-                            }
-                        }
+                        val borrowedStr = if (data.hideAmounts) "₹ •••••" else Money(borrowedOutstanding).formatIndian(decimals = data.decimals)
+                        val lentStr = if (data.hideAmounts) "₹ •••••" else Money(lentOutstanding).formatIndian(decimals = data.decimals)
+                        StatGrid(
+                            columns = 2,
+                            items = listOf(
+                                StatGridItem("Borrowed outstanding", borrowedStr, CoralError, testTag = "loans_stat_borrowed"),
+                                StatGridItem("Lent outstanding", lentStr, EmeraldPrimary, testTag = "loans_stat_lent")
+                            ),
+                            testTag = "loans_summary_stat_grid"
+                        )
 
                         if (dueOrOverdueEmis.isNotEmpty()) {
                             val overdueCount = dueOrOverdueEmis.count {
@@ -507,7 +489,7 @@ private fun AddLoanGlassSheet(
         }
 
         if (principalPaise > 0L) {
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
+            GlassCardFlat(modifier = Modifier.fillMaxWidth()) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column {
                         Text("Estimated EMI", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

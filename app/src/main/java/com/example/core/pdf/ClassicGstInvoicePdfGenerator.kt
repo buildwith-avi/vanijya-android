@@ -194,12 +194,14 @@ object ClassicGstInvoicePdfGenerator {
         val cleanNotes = stripTaggedNoteLines(txn.notes)
 
         // Load optional logo & signature bitmaps safely from local URIs/files
-        val logoBitmap = if (settings.showLogo && !style.letterhead) {
-            loadLocalBitmapSafe(context, company?.logoUri.orEmpty(), maxDimPx = 180)
+        val showLogoForDoc = settings.shouldShowLogoFor(txn.docType) && !style.letterhead
+        val showSignatureForDoc = settings.shouldShowSignatureFor(txn.docType)
+        val logoBitmap = if (showLogoForDoc) {
+            loadLocalBitmapSafe(context, company?.logoUri.orEmpty(), maxDimPx = 384)
         } else null
         val signatureUri = txn.signatureUri.ifBlank { company?.signatureUri.orEmpty() }
-        val signatureBitmap = if (settings.showSignature) {
-            loadLocalBitmapSafe(context, signatureUri, maxDimPx = 240)
+        val signatureBitmap = if (showSignatureForDoc) {
+            loadLocalBitmapSafe(context, signatureUri, maxDimPx = 480)
         } else null
 
         val copiesToPrint: List<String> = if (printSettings != null) {
@@ -221,6 +223,7 @@ object ClassicGstInvoicePdfGenerator {
                 docTitle = labels.docTitle(txn.docType, isBillOfSupplyOrNonGst),
                 copyLabel = copyLabel,
                 logoBitmap = logoBitmap,
+                logoSize = settings.logoSize,
                 style = style
             )
 
@@ -320,6 +323,15 @@ object ClassicGstInvoicePdfGenerator {
                 )
             }
 
+            // Pre-compute signature height so Bank & Terms + Signatures stay together
+            // and the signature block is NEVER orphaned alone on a blank trailing page.
+            val sigSectionHeight = computeSignaturesSectionHeight(
+                company = company,
+                style = style,
+                isChallan = isChallan,
+                showSignature = showSignatureForDoc
+            )
+
             // SECTION 7: BANK & UPI QR + TERMS & NOTES (Quotation hides bank/payment or uses Terms of Offer)
             drawBankAndTermsSection(
                 builder = builder,
@@ -332,14 +344,17 @@ object ClassicGstInvoicePdfGenerator {
                 style = style,
                 isQuotation = isQuotation,
                 isChallan = isChallan,
-                hidePrices = hidePrices
+                hidePrices = hidePrices,
+                keepTogetherNextHeightPt = sigSectionHeight
             )
 
-            // SECTION 8: SIGNATURES (Variant-aware: Accepted by for Quotation, Received by + Name + Date for Challan)
+            // SECTION 8: SIGNATURES (Last page only; never overlaps totals/terms; keeps Received by on Challan)
             drawSignaturesSection(
                 builder = builder,
+                company = company,
                 firmName = firmName,
                 signatureBitmap = signatureBitmap,
+                showSignature = showSignatureForDoc,
                 labels = labels,
                 style = style,
                 isQuotation = isQuotation,
@@ -373,6 +388,7 @@ object ClassicGstInvoicePdfGenerator {
         docTitle: String,
         copyLabel: String,
         logoBitmap: Bitmap?,
+        logoSize: PdfLogoSize,
         style: TemplateStyle
     ) {
         val pad = if (style.compact) 5.5f else 8f
@@ -414,9 +430,11 @@ object ClassicGstInvoicePdfGenerator {
 
         val leftColWidth = builder.contentWidth * 0.62f
         val rightColWidth = builder.contentWidth * 0.38f
-        val logoSize = if (logoBitmap != null) (if (style.compact) 30f else 42f) else 0f
+        val logoBoxPt = if (logoBitmap != null) {
+            if (style.compact) logoSize.compactPt else logoSize.standardPt
+        } else 0f
         val logoGap = if (logoBitmap != null) 7f else 0f
-        val firmTextWidth = (leftColWidth - pad * 2f - logoSize - logoGap).coerceAtLeast(60f)
+        val firmTextWidth = (leftColWidth - pad * 2f - logoBoxPt - logoGap).coerceAtLeast(60f)
 
         val detailLines = buildList {
             if (!company?.address.isNullOrBlank()) add(company!!.address.trim())
@@ -444,7 +462,7 @@ object ClassicGstInvoicePdfGenerator {
         val detailsH = if (detailsText.isNotBlank()) {
             builder.measureTextHeight(detailsText, firmTextWidth, sizePt = detailsPt, bold = false) + 3f
         } else 0f
-        val leftH = maxOf(logoSize, nameH + detailsH)
+        val leftH = maxOf(logoBoxPt, nameH + detailsH)
 
         val rightInnerW = (rightColWidth - pad * 2f).coerceAtLeast(50f)
         val titleH = builder.measureTextHeight(docTitle, rightInnerW, sizePt = docTitlePt, bold = true)
@@ -472,19 +490,25 @@ object ClassicGstInvoicePdfGenerator {
         ) { topY, leftX, widthPt, _ ->
             var textX = leftX + pad
             if (logoBitmap != null) {
-                val logoTop = topY + (sectionH - logoSize) / 2f
-                val dst = RectF(textX, logoTop, textX + logoSize, logoTop + logoSize)
+                val logoTop = topY + (sectionH - logoBoxPt) / 2f
+                val logoBox = RectF(textX, logoTop, textX + logoBoxPt, logoTop + logoBoxPt)
+                val fitted = CompanyMediaProcessor.fitBitmapRect(logoBitmap.width, logoBitmap.height, logoBox)
                 builder.addDrawCommand { canvas ->
                     if (useColoredBand) {
                         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                             color = Color.WHITE
                             this.style = Paint.Style.FILL
                         }
-                        canvas.drawRoundRect(RectF(dst.left - 2f, dst.top - 2f, dst.right + 2f, dst.bottom + 2f), 3f, 3f, bg)
+                        canvas.drawRoundRect(
+                            RectF(logoBox.left - 2f, logoBox.top - 2f, logoBox.right + 2f, logoBox.bottom + 2f),
+                            4f,
+                            4f,
+                            bg
+                        )
                     }
-                    canvas.drawBitmap(logoBitmap, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
+                    canvas.drawBitmap(logoBitmap, null, fitted, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
                 }
-                textX += logoSize + logoGap
+                textX += logoBoxPt + logoGap
             }
 
             var curY = topY + pad
@@ -1609,7 +1633,8 @@ object ClassicGstInvoicePdfGenerator {
         style: TemplateStyle,
         isQuotation: Boolean,
         isChallan: Boolean,
-        hidePrices: Boolean
+        hidePrices: Boolean,
+        keepTogetherNextHeightPt: Float = 0f
     ) {
         val pad = if (style.compact) 5.5f else 7f
         val showBankColumn = settings.showBankDetails && !isQuotation && !isChallan && !hidePrices
@@ -1637,6 +1662,10 @@ object ClassicGstInvoicePdfGenerator {
             val titleH = builder.measureTextHeight(termsHeader, fullInnerW, 7.2f, true)
             val bodyH = builder.measureTextHeight(termsBody, fullInnerW, 7.4f, false)
             val sectionH = titleH + 3f + bodyH + pad * 2f
+            val combinedH = sectionH + if (keepTogetherNextHeightPt > 0f) builder.blockGapPt + keepTogetherNextHeightPt else 0f
+            if (combinedH > builder.remainingHeight && combinedH <= (builder.maxContentY - builder.marginTop)) {
+                builder.ensureSpace(combinedH)
+            }
             builder.drawBorderedSection(
                 heightPt = sectionH,
                 drawBoxBorder = style.drawBoxBorder,
@@ -1678,6 +1707,11 @@ object ClassicGstInvoicePdfGenerator {
                 docNumber = txn.docNumber
             )
         } else ""
+
+        val combinedH = sectionH + if (keepTogetherNextHeightPt > 0f) builder.blockGapPt + keepTogetherNextHeightPt else 0f
+        if (combinedH > builder.remainingHeight && combinedH <= (builder.maxContentY - builder.marginTop)) {
+            builder.ensureSpace(combinedH)
+        }
 
         builder.drawBorderedSection(
             heightPt = sectionH,
@@ -1723,12 +1757,154 @@ object ClassicGstInvoicePdfGenerator {
     }
 
     // -------------------------------------------------------------------------
-    // SECTION 8: SIGNATURES
+    // SECTION 8: SIGNATURES (Shared Helper + Invoice Block)
     // -------------------------------------------------------------------------
-    private fun drawSignaturesSection(
+    internal fun computeAuthorisedSignatoryBlockHeight(
+        company: CompanyEntity?,
+        compact: Boolean = false,
+        showSignature: Boolean = true
+    ): Float {
+        if (!showSignature) return if (compact) 46f else 54f
+        val hasName = !company?.signatoryName.isNullOrBlank()
+        val hasDesig = !company?.signatoryDesignation.isNullOrBlank()
+        val extraLinesH = (if (hasName) 9.5f else 0f) + (if (hasDesig) 8.5f else 0f)
+        val baseH = if (compact) 58f else 66f
+        return baseH + extraLinesH
+    }
+
+    private fun computeSignaturesSectionHeight(
+        company: CompanyEntity?,
+        style: TemplateStyle,
+        isChallan: Boolean,
+        showSignature: Boolean
+    ): Float {
+        val rightH = computeAuthorisedSignatoryBlockHeight(company, style.compact, showSignature)
+        val minLeftH = if (isChallan) 74f else 58f
+        return maxOf(rightH, minLeftH)
+    }
+
+    /**
+     * Reusable authorised signatory drawer shared by Tax Invoices, Vouchers, Payment Receipts,
+     * Payslips, and Report PDFs.
+     * Draws:
+     * - "For <BUSINESS NAME>" at top
+     * - Transparent signature PNG scaled cleanly above the signature line (or clean empty space if missing)
+     * - "Authorised Signatory" label + optional Signatory Name & Designation underneath.
+     */
+    internal fun drawAuthorisedSignatoryColumn(
         builder: VanijyaPdfDocumentBuilder,
+        company: CompanyEntity?,
         firmName: String,
         signatureBitmap: Bitmap?,
+        showSignature: Boolean,
+        authorisedLabel: String,
+        x: Float,
+        topY: Float,
+        width: Float,
+        height: Float,
+        compact: Boolean = false
+    ) {
+        val pad = if (compact) 4.5f else 6f
+        val innerW = (width - pad * 2f).coerceAtLeast(48f)
+        val sigName = company?.signatoryName?.trim().orEmpty()
+        val sigDesig = company?.signatoryDesignation?.trim().orEmpty()
+        val labelPt = if (compact) 6.9f else 7.3f
+        val subPt = if (compact) 6.3f else 6.7f
+
+        // Top: For <BUSINESS NAME>
+        val forText = "For ${firmName.uppercase(Locale.ENGLISH)}"
+        val forH = builder.drawTextInBox(
+            text = forText,
+            x = x + pad,
+            y = topY + pad,
+            width = innerW,
+            sizePt = labelPt,
+            color = VanijyaPdfConstants.COLOR_TEXT_PRIMARY,
+            bold = true,
+            align = PdfCellAlign.CENTER
+        )
+
+        // Compute bottom caption stack heights (Authorised Signatory + optional name + designation)
+        val authH = builder.measureTextHeight(authorisedLabel, innerW, labelPt, bold = true)
+        val nameH = if (sigName.isNotBlank()) builder.measureTextHeight(sigName, innerW, subPt, bold = true) + 1.5f else 0f
+        val desigH = if (sigDesig.isNotBlank()) builder.measureTextHeight(sigDesig, innerW, subPt, bold = false) + 1f else 0f
+        val bottomCaptionTotal = authH + nameH + desigH + pad
+
+        val sigLineY = (topY + height - bottomCaptionTotal - 3f).coerceAtLeast(topY + pad + forH + 14f)
+
+        // Signature PNG sits right above the subtle signature line; clean empty space if bitmap is missing
+        if (showSignature && signatureBitmap != null && !signatureBitmap.isRecycled) {
+            val sigAreaTop = topY + pad + forH + 2.5f
+            val sigAreaBottom = (sigLineY - 2f).coerceAtLeast(sigAreaTop + 12f)
+            val sigBox = RectF(
+                x + pad + 8f,
+                sigAreaTop,
+                x + width - pad - 8f,
+                sigAreaBottom
+            )
+            if (sigBox.width() > 8f && sigBox.height() > 8f) {
+                val dst = CompanyMediaProcessor.fitBitmapRect(
+                    bitmapWidth = signatureBitmap.width,
+                    bitmapHeight = signatureBitmap.height,
+                    box = sigBox,
+                    alignBottom = true
+                )
+                builder.addDrawCommand { canvas ->
+                    canvas.drawBitmap(signatureBitmap, null, dst, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                }
+            }
+        }
+
+        // Subtle signature baseline
+        builder.addDrawCommand { canvas ->
+            canvas.drawLine(x + pad + 14f, sigLineY, x + width - pad - 14f, sigLineY, builder.borderPaint)
+        }
+
+        var captionY = sigLineY + 2.5f
+        captionY += builder.drawTextInBox(
+            text = authorisedLabel,
+            x = x + pad,
+            y = captionY,
+            width = innerW,
+            sizePt = labelPt,
+            color = VanijyaPdfConstants.COLOR_TEXT_SECONDARY,
+            bold = true,
+            align = PdfCellAlign.CENTER
+        )
+        if (sigName.isNotBlank()) {
+            captionY += 1.5f
+            captionY += builder.drawTextInBox(
+                text = sigName,
+                x = x + pad,
+                y = captionY,
+                width = innerW,
+                sizePt = subPt,
+                color = VanijyaPdfConstants.COLOR_TEXT_PRIMARY,
+                bold = true,
+                align = PdfCellAlign.CENTER
+            )
+        }
+        if (sigDesig.isNotBlank()) {
+            captionY += 1f
+            builder.drawTextInBox(
+                text = sigDesig,
+                x = x + pad,
+                y = captionY,
+                width = innerW,
+                sizePt = subPt,
+                color = VanijyaPdfConstants.COLOR_TEXT_SECONDARY,
+                bold = false,
+                align = PdfCellAlign.CENTER
+            )
+        }
+    }
+
+    private fun drawSignaturesSection(
+        builder: VanijyaPdfDocumentBuilder,
+        company: CompanyEntity?,
+        firmName: String,
+        signatureBitmap: Bitmap?,
+        showSignature: Boolean,
         labels: PdfLabels,
         style: TemplateStyle,
         isQuotation: Boolean,
@@ -1739,7 +1915,7 @@ object ClassicGstInvoicePdfGenerator {
         val pad = if (style.compact) 5.5f else 7f
         val halfW = builder.contentWidth / 2f
         val innerW = (halfW - pad * 2f).coerceAtLeast(60f)
-        val sectionH = if (isChallan) 74f else 62f
+        val sectionH = computeSignaturesSectionHeight(company, style, isChallan, showSignature)
 
         builder.drawBorderedSection(
             heightPt = sectionH,
@@ -1756,7 +1932,7 @@ object ClassicGstInvoicePdfGenerator {
 
             // LEFT BOX
             if (isChallan) {
-                // Delivery Challan: Received by, Name, Date boxes
+                // Delivery Challan: keep Received by, Name, Date, Sign box
                 var yL = topY + pad
                 yL += builder.drawTextInBox(labels.receivedBy, leftX + pad, yL, innerW, 7.4f, builder.effectiveAccentColor, bold = true) + 8f
                 yL += builder.drawTextInBox("${labels.receiverName}: ____________________________", leftX + pad, yL, innerW, 7.2f, VanijyaPdfConstants.COLOR_TEXT_PRIMARY) + 8f
@@ -1803,42 +1979,19 @@ object ClassicGstInvoicePdfGenerator {
                 )
             }
 
-            // RIGHT BOX: For <BUSINESS NAME>, optional signature bitmap, Authorised Signatory
-            builder.drawTextInBox(
-                text = "For ${firmName.uppercase(Locale.ENGLISH)}",
-                x = midX + pad,
-                y = topY + pad,
-                width = innerW,
-                sizePt = 7.4f,
-                color = VanijyaPdfConstants.COLOR_TEXT_PRIMARY,
-                bold = true,
-                align = PdfCellAlign.CENTER
-            )
-            if (signatureBitmap != null) {
-                val sigH = 26f
-                val aspect = signatureBitmap.width.toFloat() / signatureBitmap.height.coerceAtLeast(1).toFloat()
-                val sigW = (sigH * aspect).coerceAtMost((innerW - 20f).coerceAtLeast(24f))
-                val sigLeft = midX + (halfW - sigW) / 2f
-                val sigTop = topY + 18f
-                val dst = RectF(sigLeft, sigTop, sigLeft + sigW, sigTop + sigH)
-                builder.addDrawCommand { canvas ->
-                    canvas.drawBitmap(signatureBitmap, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
-                }
-            } else {
-                builder.addDrawCommand { canvas ->
-                    val lineY = topY + sectionH - 18f
-                    canvas.drawLine(midX + pad + 16f, lineY, leftX + builder.contentWidth - pad - 16f, lineY, builder.borderPaint)
-                }
-            }
-            builder.drawTextInBox(
-                text = labels.authorisedSignatory,
-                x = midX + pad,
-                y = topY + sectionH - 15f,
-                width = innerW,
-                sizePt = 7.4f,
-                color = VanijyaPdfConstants.COLOR_TEXT_SECONDARY,
-                bold = true,
-                align = PdfCellAlign.CENTER
+            // RIGHT BOX: For <BUSINESS NAME>, optional transparent signature PNG, Authorised Signatory + Name/Designation
+            drawAuthorisedSignatoryColumn(
+                builder = builder,
+                company = company,
+                firmName = firmName,
+                signatureBitmap = signatureBitmap,
+                showSignature = showSignature,
+                authorisedLabel = labels.authorisedSignatory,
+                x = midX,
+                topY = topY,
+                width = halfW,
+                height = sectionH,
+                compact = style.compact
             )
         }
     }
@@ -1900,33 +2053,6 @@ object ClassicGstInvoicePdfGenerator {
             .trim()
     }
 
-    internal fun loadLocalBitmapSafe(context: Context, uriString: String, maxDimPx: Int): Bitmap? {
-        if (uriString.isBlank()) return null
-        return runCatching {
-            val stream = if (uriString.startsWith("content://") || uriString.startsWith("file://")) {
-                context.contentResolver.openInputStream(Uri.parse(uriString))
-            } else {
-                val f = File(uriString)
-                if (f.exists()) f.inputStream() else null
-            } ?: return null
-
-            stream.use { input ->
-                val raw = BitmapFactory.decodeStream(input) ?: return null
-                val maxSide = maxOf(raw.width, raw.height)
-                if (maxSide <= maxDimPx) {
-                    raw
-                } else {
-                    val scale = maxDimPx.toFloat() / maxSide.toFloat()
-                    val scaled = Bitmap.createScaledBitmap(
-                        raw,
-                        (raw.width * scale).toInt().coerceAtLeast(1),
-                        (raw.height * scale).toInt().coerceAtLeast(1),
-                        true
-                    )
-                    if (scaled !== raw) raw.recycle()
-                    scaled
-                }
-            }
-        }.getOrNull()
-    }
+    internal fun loadLocalBitmapSafe(context: Context, uriString: String, maxDimPx: Int): Bitmap? =
+        CompanyMediaProcessor.loadCompanyBitmapSafe(context, uriString, maxDimPx)
 }

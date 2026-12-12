@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -122,9 +123,19 @@ import com.example.core.database.PaymentEntity
 import com.example.core.database.TxnEntity
 import com.example.core.designsystem.AmountText
 import com.example.core.designsystem.GlassCard
+import com.example.core.designsystem.GlassCardFlat
 import com.example.core.designsystem.GlassSheet
+import com.example.core.designsystem.VanijyaBottomSheet
 import com.example.core.designsystem.GlassTile
 import com.example.core.designsystem.InvoiceRow
+import com.example.core.designsystem.StatGrid
+import com.example.core.designsystem.StatGridItem
+import com.example.core.designsystem.ToolGrid
+import com.example.core.designsystem.ToolGridItem
+import com.example.core.designsystem.StatGrid
+import com.example.core.designsystem.StatGridItem
+import com.example.core.designsystem.ToolGrid
+import com.example.core.designsystem.ToolGridItem
 import com.example.core.designsystem.MiniTrendLine
 import com.example.core.designsystem.RingChart
 import com.example.core.designsystem.SectionHeader
@@ -168,10 +179,21 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import com.example.ui.theme.AlertExpiringLightBg
+import com.example.ui.theme.AlertExpiringLightBorder
+import com.example.ui.theme.AlertLowStockDarkInk
+import com.example.ui.theme.AlertLowStockLightBg
+import com.example.ui.theme.AlertLowStockLightBorder
+import com.example.ui.theme.AlertLowStockLightInk
 import com.example.ui.theme.AmberSale
 import com.example.ui.theme.CoralError
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.GoldPrimary
+import com.example.ui.theme.StatusAmberTextDark
+import com.example.ui.theme.StatusAmberTextLight
+import com.example.ui.theme.StatusCoralTextLight
+import com.example.ui.theme.StatusEmeraldTextLight
+import com.example.ui.theme.StatusGoldTextLight
 import com.example.ui.theme.LocalVanijyaGlass
 import com.example.ui.theme.PurchaseBlue
 import com.example.ui.theme.QuotationSlate
@@ -181,7 +203,9 @@ import com.example.ui.theme.VioletPrimary
 private data class DashboardDatePreset(
     val label: String,
     val multiplier: Long,
-    val changeVsPrev: String
+    val changeVsPrev: String,
+    val isPositiveTrend: Boolean = true,
+    val showTrendArrow: Boolean = true
 )
 
 private data class PartyDuePreview(
@@ -216,6 +240,7 @@ fun HomeDashboardScreen(
     recentAuditLogs: List<AuditLogEntity>,
     onToggleHideAmounts: () -> Unit,
     onLockNow: () -> Unit,
+    onDismissAppLockTip: () -> Unit = {},
     onSwitchCompany: (CompanyEntity) -> Unit,
     onCreateAdditionalCompany: (String, String) -> Unit,
     onSwitchUserByPin: (String, (Boolean, String) -> Unit) -> Unit,
@@ -287,13 +312,13 @@ fun HomeDashboardScreen(
 
     val datePresets = remember {
         listOf(
-            DashboardDatePreset("Today", 1L, "+12.4% vs yesterday"),
-            DashboardDatePreset("Yesterday", 1L, "+4.1% vs prior day"),
-            DashboardDatePreset("This Week", 4L, "+14.8% vs last week"),
-            DashboardDatePreset("This Month", 10L, "+18.6% vs last month"),
-            DashboardDatePreset("This Quarter", 26L, "+22.1% vs last Qtr"),
-            DashboardDatePreset("This FY", 85L, "+31.5% YoY"),
-            DashboardDatePreset("Custom", 12L, "01 Apr – Today")
+            DashboardDatePreset("Today", 1L, "12.4% vs yesterday", isPositiveTrend = true),
+            DashboardDatePreset("Yesterday", 1L, "4.1% vs prior day", isPositiveTrend = true),
+            DashboardDatePreset("This Week", 4L, "14.8% vs last week", isPositiveTrend = true),
+            DashboardDatePreset("This Month", 10L, "18.6% vs last month", isPositiveTrend = true),
+            DashboardDatePreset("This Quarter", 26L, "22.1% vs last Qtr", isPositiveTrend = true),
+            DashboardDatePreset("This FY", 85L, "31.5% YoY", isPositiveTrend = true),
+            DashboardDatePreset("Custom", 12L, "01 Apr – Today", isPositiveTrend = true, showTrendArrow = false)
         )
     }
     val activePreset = datePresets[selectedDateRangeIndex.coerceIn(0, datePresets.lastIndex)]
@@ -488,19 +513,22 @@ fun HomeDashboardScreen(
             start = 16.dp,
             end = 16.dp,
             top = 12.dp,
-            bottom = 136.dp + navBottomPad
+            bottom = 164.dp + navBottomPad
         ),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. "SWITCH FIRM" DROPDOWN CHIP + ROLE CHIP (Top App Bar is rendered by VanijyaMainShell across all 5 tabs)
+        // 1. "SWITCH FIRM" DROPDOWN CHIP (takes remaining width) + ROLE CHIP + LOCK BUTTON (8dp gaps, zero overflow at 360dp / 1.3x)
         item {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("dashboard_firm_role_row"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
                     modifier = Modifier
+                        .weight(1f)
                         .defaultMinSize(minHeight = 48.dp)
                         .clip(RoundedCornerShape(20.dp))
                         .background(glass.pillFill)
@@ -512,18 +540,18 @@ fun HomeDashboardScreen(
                             shape = RoundedCornerShape(20.dp)
                         )
                         .clickable { showBusinessSwitcherSheet = true }
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
                         .testTag("business_switcher_button"),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(10.dp)
+                            .size(9.dp)
                             .clip(CircleShape)
                             .background(EmeraldPrimary)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = stringResource(R.string.switch_firm),
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
@@ -531,74 +559,70 @@ fun HomeDashboardScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = activeCompany?.businessName?.ifBlank { "A.K. Enterprises" }
-                                    ?: "A.K. Enterprises",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Icon(
-                                imageVector = Icons.Default.KeyboardArrowDown,
-                                contentDescription = "Switch Firm",
-                                tint = GoldPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        Text(
+                            text = activeCompany?.businessName?.ifBlank { "A.K. Enterprises" }
+                                ?: "A.K. Enterprises",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowDown,
+                        contentDescription = "Switch Firm",
+                        tint = if (glass.isDark) GoldPrimary else StatusGoldTextLight,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                Surface(
+                    color = glass.pillFill,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier
+                        .widthIn(max = 118.dp)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .border(1.dp, glass.borderGradientStart, RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable { showUserPinSwitchDialog = true }
+                        .testTag("switch_user_role_chip")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SwitchAccount,
+                            contentDescription = "Switch User Role",
+                            tint = if (glass.isDark) EmeraldPrimary else StatusEmeraldTextLight,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = rolePerms.displayRoleLabel,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        color = glass.pillFill,
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .border(1.dp, glass.borderGradientStart, RoundedCornerShape(18.dp))
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable { showUserPinSwitchDialog = true }
-                            .testTag("switch_user_role_chip")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.SwitchAccount,
-                                contentDescription = "Switch User Role",
-                                tint = EmeraldPrimary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = rolePerms.displayRoleLabel,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
+                if (prefs.appLockEnabled) {
                     IconButton(
                         onClick = onLockNow,
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
                             .background(glass.pillFill)
-                            .border(1.dp, GoldPrimary.copy(alpha = 0.45f), CircleShape)
+                            .border(1.dp, (if (glass.isDark) GoldPrimary else StatusGoldTextLight).copy(alpha = 0.45f), CircleShape)
                             .testTag("quick_lock_btn")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Lock,
-                            contentDescription = "Lock Vault Now",
-                            tint = GoldPrimary,
+                            contentDescription = "Lock App Now",
+                            tint = if (glass.isDark) GoldPrimary else StatusGoldTextLight,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -606,9 +630,68 @@ fun HomeDashboardScreen(
             }
         }
 
-        // 2B. STOCK ALERTS STRIP (Low Stock & Expiring Soon — routes directly to Stock segments)
+        // 2A-TIP. DISMISSIBLE APP LOCK PROMPT WHEN APP LOCK IS OFF
+        if (!prefs.appLockEnabled && !prefs.appLockTipDismissed) {
+            item {
+                GlassCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dashboard_app_lock_tip_card"),
+                    cornerRadius = 20.dp,
+                    accentTint = VioletPrimary,
+                    contentPadding = PaddingValues(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = "App lock",
+                            tint = VioletPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = "Protect your business data. Turn on App lock",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    com.example.core.designsystem.EqualActionRow(
+                        actions = listOf(
+                            com.example.core.designsystem.EqualActionItem(
+                                label = "Turn on",
+                                icon = Icons.Default.Lock,
+                                style = com.example.core.designsystem.EqualActionStyle.PRIMARY,
+                                testTag = "dashboard_app_lock_tip_turn_on_btn",
+                                onClick = { onNavigateToRoute("settings_dest:APP_LOCK") }
+                            ),
+                            com.example.core.designsystem.EqualActionItem(
+                                label = "Dismiss",
+                                style = com.example.core.designsystem.EqualActionStyle.OUTLINED,
+                                testTag = "dashboard_app_lock_tip_dismiss_btn",
+                                onClick = onDismissAppLockTip
+                            )
+                        )
+                    )
+                }
+            }
+        }
+
+        // 2B. STOCK ALERTS STRIP (Low Stock & Expiring Soon — WCAG AA >= 4.5:1 contrast in Light, Dark, and AMOLED)
         if (lowStockCount > 0 || expiringStockCount > 0) {
             item {
+                val lowStockBg = if (glass.isDark) GoldPrimary.copy(alpha = 0.18f) else AlertLowStockLightBg
+                val lowStockBorder = if (glass.isDark) GoldPrimary.copy(alpha = 0.48f) else AlertLowStockLightBorder.copy(alpha = 0.60f)
+                val lowStockInk = if (glass.isDark) AlertLowStockDarkInk else AlertLowStockLightInk
+
+                val expBg = if (glass.isDark) AmberSale.copy(alpha = 0.20f) else AlertExpiringLightBg
+                val expBorder = if (glass.isDark) AmberSale.copy(alpha = 0.48f) else AlertExpiringLightBorder.copy(alpha = 0.60f)
+                val expInk = if (glass.isDark) StatusAmberTextDark else StatusAmberTextLight
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -617,62 +700,66 @@ fun HomeDashboardScreen(
                 ) {
                     if (lowStockCount > 0) {
                         Surface(
-                            color = GoldPrimary.copy(alpha = 0.16f),
+                            color = lowStockBg,
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
                                 .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
                                 .clip(RoundedCornerShape(16.dp))
-                                .border(1.dp, GoldPrimary.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                                .border(1.dp, lowStockBorder, RoundedCornerShape(16.dp))
                                 .clickable { onNavigateToRoute("stock_low_stock") }
                                 .testTag("dashboard_alert_low_stock")
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
                                     text = "$lowStockCount Low Stock",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = GoldPrimary,
+                                    color = lowStockInk,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
                                 )
                                 Text(
                                     text = "View",
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = lowStockInk
                                 )
                             }
                         }
                     }
                     if (expiringStockCount > 0) {
                         Surface(
-                            color = AmberSale.copy(alpha = 0.16f),
+                            color = expBg,
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
                                 .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
                                 .clip(RoundedCornerShape(16.dp))
-                                .border(1.dp, AmberSale.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                                .border(1.dp, expBorder, RoundedCornerShape(16.dp))
                                 .clickable { onNavigateToRoute("stock_expiring") }
                                 .testTag("dashboard_alert_expiring")
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
                                     text = "$expiringStockCount Expiring Soon",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = AmberSale,
+                                    color = expInk,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
                                 )
                                 Text(
                                     text = "View",
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = expInk
                                 )
                             }
                         }
@@ -891,58 +978,77 @@ fun HomeDashboardScreen(
             }
         }
 
-        // 5. QUICK ACTIONS ROW (role-gated)
+        // 5. QUICK ACTIONS ROW (role-gated, equal-sized ToolGrid)
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            val quickSaleLabel = stringResource(R.string.quick_sale)
+            val quickPurchaseLabel = stringResource(R.string.quick_purchase)
+            val quickQuotationLabel = stringResource(R.string.quick_quotation)
+            val quickMoreLabel = stringResource(R.string.nav_more)
+            val quickTiles = buildList {
                 if (rolePerms.canCreate(AppModule.SALES)) {
-                    GlassTile(
-                        label = stringResource(R.string.quick_sale),
-                        icon = Icons.Default.PointOfSale,
-                        accentColor = AmberSale,
-                        onClick = { onNavigateToRoute("billing_new_sale") },
-                        modifier = Modifier.weight(1f),
-                        testTag = "quick_action_sale"
+                    add(
+                        ToolGridItem(
+                            label = quickSaleLabel,
+                            icon = Icons.Default.PointOfSale,
+                            tint = AmberSale,
+                            onClick = { onNavigateToRoute("billing_new_sale") },
+                            testTag = "quick_action_sale"
+                        )
                     )
                 }
                 if (rolePerms.canCreate(AppModule.PURCHASES)) {
-                    GlassTile(
-                        label = stringResource(R.string.quick_purchase),
-                        icon = Icons.Default.ShoppingCart,
-                        accentColor = PurchaseBlue,
-                        onClick = { onNavigateToRoute("billing_new_purchase") },
-                        modifier = Modifier.weight(1f),
-                        testTag = "quick_action_purchase"
+                    add(
+                        ToolGridItem(
+                            label = quickPurchaseLabel,
+                            icon = Icons.Default.ShoppingCart,
+                            tint = PurchaseBlue,
+                            onClick = { onNavigateToRoute("billing_new_purchase") },
+                            testTag = "quick_action_purchase"
+                        )
                     )
                 }
                 if (rolePerms.canCreate(AppModule.SALES)) {
-                    GlassTile(
-                        label = stringResource(R.string.quick_quotation),
-                        icon = Icons.Default.Description,
-                        accentColor = QuotationSlate,
-                        onClick = { onNavigateToRoute("billing_new_quotation") },
-                        modifier = Modifier.weight(1f),
-                        testTag = "quick_action_quotation"
+                    add(
+                        ToolGridItem(
+                            label = quickQuotationLabel,
+                            icon = Icons.Default.Description,
+                            tint = QuotationSlate,
+                            onClick = { onNavigateToRoute("billing_new_quotation") },
+                            testTag = "quick_action_quotation"
+                        )
                     )
                 }
-                GlassTile(
-                    label = stringResource(R.string.nav_more),
-                    icon = Icons.Default.GridView,
-                    accentColor = GoldPrimary,
-                    onClick = { showAllActionsSheet = true },
-                    modifier = Modifier.weight(1f),
-                    testTag = "quick_action_more"
+                add(
+                    ToolGridItem(
+                        label = quickMoreLabel,
+                        icon = Icons.Default.GridView,
+                        tint = GoldPrimary,
+                        onClick = { showAllActionsSheet = true },
+                        testTag = "quick_action_more"
+                    )
                 )
             }
+            ToolGrid(
+                columns = quickTiles.size.coerceIn(1, 4),
+                items = quickTiles,
+                testTag = "dashboard_quick_actions_grid"
+            )
         }
 
         // 6. SUMMARY GLASS TILES (role-gated: purchase & profit hidden from Salesperson)
         item {
+            val trendTint = if (activePreset.isPositiveTrend) {
+                if (glass.isDark) EmeraldPrimary else StatusEmeraldTextLight
+            } else {
+                if (glass.isDark) CoralError else StatusCoralTextLight
+            }
             SectionHeader(
                 title = "${activePreset.label} Summary",
                 actionText = if (rolePerms.canView(AppModule.REPORTS)) activePreset.changeVsPrev else null,
+                actionIcon = if (activePreset.showTrendArrow) {
+                    if (activePreset.isPositiveTrend) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward
+                } else null,
+                actionTint = if (activePreset.showTrendArrow) trendTint else null,
                 onActionClick = if (rolePerms.canView(AppModule.REPORTS)) ({ onNavigateToRoute("reports") }) else null
             )
             Spacer(modifier = Modifier.height(6.dp))
@@ -1379,44 +1485,18 @@ fun HomeDashboardScreen(
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(
-                        Triple("Net Payable", displayNetPaise, VioletPrimary),
-                        Triple("Paid", displayPaidPaise, EmeraldPrimary),
-                        Triple("Pending", displayPendingPaise, if (displayPendingPaise > 0L) AmberSale else EmeraldPrimary)
-                    ).forEach { (label, paise, tint) ->
-                        Surface(
-                            color = tint.copy(alpha = 0.12f),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .border(1.dp, tint.copy(alpha = 0.30f), RoundedCornerShape(14.dp))
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                horizontalAlignment = Alignment.Start
-                            ) {
-                                AmountText(
-                                    amount = Money(paise),
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = tint,
-                                    decimals = 0,
-                                    masked = prefs.hideAmounts
-                                )
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
+                val netStr = if (prefs.hideAmounts) "₹ •••••" else Money(displayNetPaise).formatIndian(decimals = 0)
+                val paidStr = if (prefs.hideAmounts) "₹ •••••" else Money(displayPaidPaise).formatIndian(decimals = 0)
+                val pendStr = if (prefs.hideAmounts) "₹ •••••" else Money(displayPendingPaise).formatIndian(decimals = 0)
+                StatGrid(
+                    columns = 3,
+                    items = listOf(
+                        StatGridItem("Net payable", netStr, VioletPrimary),
+                        StatGridItem("Paid", paidStr, EmeraldPrimary),
+                        StatGridItem("Pending", pendStr, if (displayPendingPaise > 0L) AmberSale else EmeraldPrimary)
+                    ),
+                    testTag = "dashboard_payroll_stat_grid"
+                )
             }
         }
 
@@ -1980,34 +2060,27 @@ fun HomeDashboardScreen(
             }
         }
 
-        // 10. "ALL FEATURES" GRID (Glass Icon Tiles): Items and Stock, Cash and Bank, Expenses, Staff and Payroll, GST, Backup and Restore, Day Book, Import/Export
+        // 10. "ALL FEATURES" GRID (4-column equal ToolGrid)
         item {
             SectionHeader(
                 title = stringResource(R.string.all_features_title),
                 actionText = "Audit (${recentAuditLogs.size})",
                 onActionClick = { onNavigateToRoute("reports") }
             )
-            Spacer(modifier = Modifier.height(6.dp))
-            FlowRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("dashboard_all_features_grid"),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                maxItemsInEachRow = 4
-            ) {
-                allFeatureTiles.forEach { feature ->
-                    GlassTile(
+            Spacer(modifier = Modifier.height(8.dp))
+            ToolGrid(
+                columns = 4,
+                items = allFeatureTiles.map { feature ->
+                    ToolGridItem(
                         label = feature.label,
-                        subtitle = feature.subtitle,
                         icon = feature.icon,
-                        accentColor = feature.accent,
+                        tint = feature.accent,
                         onClick = { onNavigateToRoute(feature.route) },
-                        modifier = Modifier.weight(1f),
                         testTag = "feature_tile_${feature.route}"
                     )
-                }
-            }
+                },
+                testTag = "dashboard_all_features_grid"
+            )
         }
     }
 
@@ -2032,26 +2105,22 @@ fun HomeDashboardScreen(
                 Triple("Scan Barcode", Icons.Default.QrCodeScanner, "items_scan"),
                 Triple(stringResource(R.string.action_mark_attendance), Icons.Default.Badge, "staff")
             )
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                maxItemsInEachRow = 3
-            ) {
-                allActions.forEach { (label, icon, route) ->
-                    GlassTile(
+            ToolGrid(
+                columns = 4,
+                items = allActions.map { (label, icon, route) ->
+                    ToolGridItem(
                         label = label,
                         icon = icon,
-                        accentColor = VioletPrimary,
+                        tint = VioletPrimary,
                         onClick = {
                             showAllActionsSheet = false
                             onNavigateToRoute(route)
                         },
-                        modifier = Modifier.weight(1f),
                         testTag = "all_actions_${label.lowercase().replace(" ", "_")}"
                     )
-                }
-            }
+                },
+                testTag = "all_actions_tool_grid"
+            )
         }
     }
 
@@ -2060,7 +2129,7 @@ fun HomeDashboardScreen(
         GlassSheet(
             onDismissRequest = { showNotificationsSheet = false },
             title = "Notifications & Reminders",
-            subtitle = "100% on-device alerts computed from your local SQLCipher database"
+            subtitle = "100% on-device alerts from your saved business records"
         ) {
             val topDueParty = topToCollectParties.firstOrNull()
             val dueText = if (topDueParty != null) {
@@ -2109,9 +2178,9 @@ fun HomeDashboardScreen(
             }
             notifications.forEach { (title, desc, meta) ->
                 val (accent, route) = meta
-                GlassCard(
+                GlassCardFlat(
                     modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 20.dp,
+                    cornerRadius = 18.dp,
                     accentTint = accent,
                     contentPadding = PaddingValues(14.dp),
                     onClick = {
@@ -2173,18 +2242,21 @@ fun HomeDashboardScreen(
         }
     }
 
-    // SHEET 4: Multi-Firm Switcher Glass Sheet
+    // SHEET 4: Multi-Firm Switcher Sheet (flat tonal cards, zero nested glass/band artifacts)
     if (showBusinessSwitcherSheet) {
-        GlassSheet(
+        VanijyaBottomSheet(
             onDismissRequest = { showBusinessSwitcherSheet = false },
-            title = "Switch Firm / Company Partition",
-            subtitle = "Each firm is isolated by company_id inside your encrypted SQLCipher database."
+            title = "Switch firm",
+            subtitle = "Each firm keeps its own separate data",
+            sheetTestTag = "switch_firm_sheet"
         ) {
             companies.forEach { company ->
                 val isSelected = company.id == activeCompany?.id
-                GlassCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 20.dp,
+                GlassCardFlat(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("switch_firm_card_${company.id}"),
+                    cornerRadius = 18.dp,
                     accentTint = if (isSelected) EmeraldPrimary else null,
                     contentPadding = PaddingValues(16.dp),
                     onClick = {
@@ -2197,19 +2269,24 @@ fun HomeDashboardScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = company.businessName,
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${company.stateName} • ${company.gstMode}",
+                                text = "${company.stateName} • ${com.example.core.designsystem.friendlyGstModeLabel(company.gstMode)}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         if (isSelected) {
+                            Spacer(modifier = Modifier.width(8.dp))
                             Icon(
                                 imageVector = Icons.Default.CheckCircle,
                                 contentDescription = "Active Firm",
@@ -2221,7 +2298,7 @@ fun HomeDashboardScreen(
             }
             Spacer(modifier = Modifier.height(4.dp))
             VanijyaButton(
-                text = "Add Another Firm (New Partition)",
+                text = "Add another firm",
                 icon = Icons.Default.AddBusiness,
                 onClick = {
                     showBusinessSwitcherSheet = false
@@ -2253,7 +2330,7 @@ fun HomeDashboardScreen(
             textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             title = {
                 Text(
-                    text = "Create New Firm Partition",
+                    text = "Add another firm",
                     color = MaterialTheme.colorScheme.onSurface
                 )
             },

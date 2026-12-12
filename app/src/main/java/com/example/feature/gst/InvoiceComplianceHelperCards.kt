@@ -291,30 +291,28 @@ fun InvoiceComplianceHelperSection(
             title = "Enter E-Invoice IRN & QR",
             subtitle = "${txn.docNumber} • Printed on Classic GST PDF",
             bottomBar = {
-                BottomActionBar {
-                    VanijyaButton(
-                        text = "Save E-Invoice Details",
-                        onClick = {
-                            val parsedAckMs = runCatching { dateFmt.parse(ackDateText.trim())?.time }.getOrNull() ?: System.currentTimeMillis()
-                            val info = (einvoiceInfo ?: EinvoiceInfoEntity(
-                                id = "",
-                                companyId = txn.companyId,
-                                txnId = txn.id,
-                                docNumber = txn.docNumber
-                            )).copy(
-                                irn = irnInput.trim(),
-                                ackNo = ackNoInput.trim(),
-                                ackDateMs = parsedAckMs,
-                                signedQrText = signedQrInput.trim()
-                            )
-                            onSaveEinvoice(info)
-                            onMessage("Saved IRN & QR details for ${txn.docNumber}")
-                            showIrnSheet = false
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        testTag = "einvoice_save_irn_btn"
-                    )
-                }
+                VanijyaButton(
+                    text = "Save E-Invoice Details",
+                    onClick = {
+                        val parsedAckMs = runCatching { dateFmt.parse(ackDateText.trim())?.time }.getOrNull() ?: System.currentTimeMillis()
+                        val info = (einvoiceInfo ?: EinvoiceInfoEntity(
+                            id = "",
+                            companyId = txn.companyId,
+                            txnId = txn.id,
+                            docNumber = txn.docNumber
+                        )).copy(
+                            irn = irnInput.trim(),
+                            ackNo = ackNoInput.trim(),
+                            ackDateMs = parsedAckMs,
+                            signedQrText = signedQrInput.trim()
+                        )
+                        onSaveEinvoice(info)
+                        onMessage("Saved IRN & QR details for ${txn.docNumber}")
+                        showIrnSheet = false
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "einvoice_save_irn_btn"
+                )
             }
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -376,39 +374,37 @@ fun InvoiceComplianceHelperSection(
             title = "E-Way Bill Details",
             subtitle = "${txn.docNumber} • Transport & EWB No",
             bottomBar = {
-                BottomActionBar {
-                    VanijyaButton(
-                        text = "Save E-Way Details",
-                        onClick = {
-                            val validMs = runCatching { dateFmt.parse(validDateText.trim())?.time }.getOrNull() ?: 0L
-                            val info = (ewayInfo ?: EwayInfoEntity(
-                                id = "",
-                                companyId = txn.companyId,
-                                txnId = txn.id,
-                                docNumber = txn.docNumber
-                            )).copy(
-                                transporterName = transporterName.trim(),
-                                transporterId = transporterId.trim().uppercase(),
-                                vehicleNo = vehicleNo.trim().uppercase(),
-                                transportMode = mode,
-                                distanceKm = (distanceText.toIntOrNull() ?: 0).coerceAtLeast(0),
-                                fromPlace = fromPlace.trim(),
-                                fromPincode = fromPin.filter { it.isDigit() }.take(6),
-                                fromStateCode = gstSetting.stateCode,
-                                toPlace = toPlace.trim(),
-                                toPincode = toPin.filter { it.isDigit() }.take(6),
-                                toStateCode = txn.placeOfSupplyStateCode,
-                                ewayBillNo = ewbNo.trim(),
-                                validUntilMs = validMs
-                            )
-                            onSaveEway(info)
-                            onMessage("Saved E-Way Bill details for ${txn.docNumber}")
-                            showEwaySheet = false
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        testTag = "eway_save_btn"
-                    )
-                }
+                VanijyaButton(
+                    text = "Save E-Way Details",
+                    onClick = {
+                        val validMs = runCatching { dateFmt.parse(validDateText.trim())?.time }.getOrNull() ?: 0L
+                        val info = (ewayInfo ?: EwayInfoEntity(
+                            id = "",
+                            companyId = txn.companyId,
+                            txnId = txn.id,
+                            docNumber = txn.docNumber
+                        )).copy(
+                            transporterName = transporterName.trim(),
+                            transporterId = transporterId.trim().uppercase(),
+                            vehicleNo = vehicleNo.trim().uppercase(),
+                            transportMode = mode,
+                            distanceKm = (distanceText.toIntOrNull() ?: 0).coerceAtLeast(0),
+                            fromPlace = fromPlace.trim(),
+                            fromPincode = fromPin.filter { it.isDigit() }.take(6),
+                            fromStateCode = gstSetting.stateCode,
+                            toPlace = toPlace.trim(),
+                            toPincode = toPin.filter { it.isDigit() }.take(6),
+                            toStateCode = txn.placeOfSupplyStateCode,
+                            ewayBillNo = ewbNo.trim(),
+                            validUntilMs = validMs
+                        )
+                        onSaveEway(info)
+                        onMessage("Saved E-Way Bill details for ${txn.docNumber}")
+                        showEwaySheet = false
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "eway_save_btn"
+                )
             }
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

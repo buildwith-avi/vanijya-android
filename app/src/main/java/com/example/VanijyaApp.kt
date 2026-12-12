@@ -119,6 +119,20 @@ class VanijyaApp : Application() {
             }
             verifyStartupVaultIntegrity()
             runCatching {
+                val purgeOutcome = com.example.core.database.FirmDeleteEngine.purgeExpiredDeletedFirms(
+                    context = this@VanijyaApp,
+                    database = databaseInstance
+                )
+                if (purgeOutcome.purgedCompanyIds.isNotEmpty()) {
+                    AppDiagnosticsStore.record(
+                        this@VanijyaApp,
+                        "INFO",
+                        "FirmAutoPurge",
+                        "Auto-purged ${purgeOutcome.purgedCompanyIds.size} expired firm(s) after 30 days"
+                    )
+                }
+            }
+            runCatching {
                 val storage = DeviceResourceGuards.checkStorageHealth(this@VanijyaApp)
                 if (storage.isLow) {
                     AppDiagnosticsStore.record(

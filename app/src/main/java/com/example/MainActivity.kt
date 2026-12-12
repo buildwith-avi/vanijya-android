@@ -84,7 +84,7 @@ class MainActivity : AppCompatActivity() {
 
             val startupVaultState by (application as VanijyaApp).startupVaultState.collectAsStateWithLifecycle()
 
-            LaunchedEffect(prefs.blockScreenshots, isLocked) {
+            LaunchedEffect(prefs.blockScreenshots, isLocked, prefs.appLockEnabled) {
                 // Only apply FLAG_SECURE when the user explicitly enables "Block screenshots";
                 // applying FLAG_SECURE automatically on LockScreen blacks out virtual/streaming displays.
                 if (prefs.blockScreenshots) {
@@ -95,9 +95,9 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 }
-                // On API 33+, still suppress Recents task-switcher thumbnails whenever locked or blocking screenshots.
+                // On API 33+, suppress Recents thumbnails only when blocking screenshots or actively locked.
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                    val hideRecentsPreview = prefs.blockScreenshots || isLocked
+                    val hideRecentsPreview = prefs.blockScreenshots || (isLocked && prefs.appLockEnabled)
                     runCatching { setRecentsScreenshotEnabled(!hideRecentsPreview) }
                 }
             }
@@ -135,7 +135,7 @@ class MainActivity : AppCompatActivity() {
                     val screenStage = when {
                         startupVaultState is StartupVaultState.Corrupted -> "DB_RECOVERY"
                         !prefs.onboardingCompleted -> "ONBOARDING"
-                        isLocked -> "LOCK_SCREEN"
+                        isLocked && prefs.appLockEnabled -> "LOCK_SCREEN"
                         else -> "DASHBOARD"
                     }
 
@@ -349,6 +349,11 @@ private fun MainShellHost(
         onUpdateReduceGlassEffects = { viewModel.updateReduceGlassEffects(it) },
         onUpdateLanguage = { viewModel.applyLanguage(it) },
         onUpdateAutoLock = { viewModel.updateAutoLock(it) },
+        onSetAppLockEnabled = { viewModel.setAppLockEnabled(it) },
+        onCreatePinAndEnableAppLock = { pin, bio, cb ->
+            viewModel.createPinAndEnableAppLock(pin, bio, cb)
+        },
+        onDismissAppLockTip = { viewModel.dismissAppLockTip() },
         onUpdateHideAmounts = { viewModel.updateHideAmounts(it) },
         onUpdateBlockScreenshots = { viewModel.updateBlockScreenshots(it) },
         onUpdateBiometricEnabled = { viewModel.updateBiometricEnabled(it) },
@@ -541,6 +546,8 @@ private fun collectReconciliationProps(
     val vbkRestoreUiState by viewModel.vbkRestoreUiState.collectAsStateWithLifecycle()
     val pendingSafetySnapshotPath by viewModel.pendingSafetySnapshotPath.collectAsStateWithLifecycle()
     val hasAppLockConfigured by viewModel.hasAppLockConfigured.collectAsStateWithLifecycle()
+    val recentlyDeletedCompanies by viewModel.recentlyDeletedCompanies.collectAsStateWithLifecycle()
+    val firmActivityLogs by viewModel.firmActivityLogs.collectAsStateWithLifecycle()
 
     return SettingsReconciliationProps(
         report = reconciliationReport,
@@ -721,6 +728,40 @@ private fun collectReconciliationProps(
             },
             onDismissFirstInvoiceBackupTip = {
                 viewModel.dismissFirstInvoiceBackupTip()
+            }
+        ),
+        firmManagementProps = com.example.feature.settings.FirmManagementProps(
+            recentlyDeletedCompanies = recentlyDeletedCompanies,
+            firmActivityLogs = firmActivityLogs,
+            activeRole = prefs.activeUserRole,
+            hasPinLock = hasAppLockConfigured,
+            biometricEnabled = prefs.biometricEnabled,
+            onInspectFirmData = { companyId, cb ->
+                viewModel.inspectFirmData(companyId, cb)
+            },
+            onBackupSingleFirm = { company, uri, pwChars, cb ->
+                viewModel.backupSingleFirm(company, uri, pwChars, cb)
+            },
+            onSoftDeleteFirm = { companyId, cb ->
+                viewModel.softDeleteFirm(companyId, cb)
+            },
+            onRestoreFirm = { companyId, cb ->
+                viewModel.restoreFirm(companyId, cb)
+            },
+            onPermanentlyDeleteFirm = { companyId, cb ->
+                viewModel.permanentlyDeleteFirm(companyId, cb)
+            },
+            onVerifyPin = { pin, cb ->
+                viewModel.verifyPinOnly(pin, cb)
+            },
+            onBiometricVerify = { cb ->
+                com.example.core.security.BiometricAuthHelper.promptBiometric(
+                    activity = activity,
+                    title = "Confirm firm deletion",
+                    subtitle = "Verify your identity to delete this firm",
+                    onSuccess = { cb(true) },
+                    onUsePinFallback = { cb(false) }
+                )
             }
         )
     )

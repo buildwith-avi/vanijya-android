@@ -1012,8 +1012,13 @@ object GstAndPayrollReportPdfGenerators {
             fontScale = printSettings.fontSize.scale,
             blackAndWhite = printSettings.blackAndWhitePrint
         )
-        val logoBitmap = if (printSettings.showLogo) {
-            ClassicGstInvoicePdfGenerator.loadLocalBitmapSafe(context, company?.logoUri.orEmpty(), 160)
+        val showLogoForPayslip = printSettings.shouldShowLogoFor(PdfPrintSettings.DOC_TYPE_PAYSLIP)
+        val showSigForPayslip = printSettings.shouldShowSignatureFor(PdfPrintSettings.DOC_TYPE_PAYSLIP)
+        val logoBitmap = if (showLogoForPayslip) {
+            ClassicGstInvoicePdfGenerator.loadLocalBitmapSafe(context, company?.logoUri.orEmpty(), 320)
+        } else null
+        val signatureBitmap = if (showSigForPayslip) {
+            ClassicGstInvoicePdfGenerator.loadLocalBitmapSafe(context, company?.signatureUri.orEmpty(), 440)
         } else null
 
         try {
@@ -1025,7 +1030,8 @@ object GstAndPayrollReportPdfGenerators {
                 reportTitle = "SALARY PAYSLIP",
                 periodLabel = payslip.payMonthLabel,
                 filtersApplied = "Payslip No: ${payslip.payslipNumber} • Employee ID: ${payslip.employeeId}",
-                generatedAtMs = System.currentTimeMillis()
+                generatedAtMs = System.currentTimeMillis(),
+                logoSize = printSettings.logoSize
             )
 
             // 2. Employee Details Box (2-column structured grid)
@@ -1071,8 +1077,15 @@ object GstAndPayrollReportPdfGenerators {
                 )
             )
 
-            // 4. Side-by-Side Earnings & Deductions Tables
-            val maxRows = max(payslip.earnings.size, payslip.deductions.size).coerceAtLeast(1)
+            // 4. Earnings & Deductions Tables (hide empty Deductions table when employee has no deductions)
+            val nonEmptyEarnings = payslip.earnings.filter { it.second > 0L }.ifEmpty { payslip.earnings }
+            val nonEmptyDeductions = payslip.deductions.filter { it.second > 0L }
+            val hasDeductions = nonEmptyDeductions.isNotEmpty() || payslip.totalDeductionsPaise > 0L
+            val maxRows = if (hasDeductions) {
+                max(nonEmptyEarnings.size, nonEmptyDeductions.size).coerceAtLeast(1)
+            } else {
+                nonEmptyEarnings.size.coerceAtLeast(1)
+            }
             val tableHeaderH = 22f
             val rowH = 20f
             val totalRowH = 23f
@@ -1088,8 +1101,9 @@ object GstAndPayrollReportPdfGenerators {
             val hdrTxtColor = if (builder.blackAndWhite) Color.rgb(20, 20, 20) else Color.WHITE
             val softTint = if (builder.blackAndWhite) null else VanijyaPdfConstants.COLOR_SOFT_HEADER_BG
 
-            fun drawSideTable(
+            fun drawPayTable(
                 x: Float,
+                tableW: Float,
                 title: String,
                 items: List<Pair<String, Long>>,
                 totalLabel: String,
@@ -1099,22 +1113,22 @@ object GstAndPayrollReportPdfGenerators {
                 builder.addDrawCommand { canvas ->
                     if (accentBg != null) {
                         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentBg; style = Paint.Style.FILL }
-                        canvas.drawRect(x, tableTop, x + halfW, tableTop + tableHeaderH, p)
+                        canvas.drawRect(x, tableTop, x + tableW, tableTop + tableHeaderH, p)
                     }
                     if (softTint != null) {
                         val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = softTint; style = Paint.Style.FILL }
-                        canvas.drawRect(x, tableTop + tableHeaderH + maxRows * rowH, x + halfW, tableTop + sideTableH, tp)
+                        canvas.drawRect(x, tableTop + tableHeaderH + maxRows * rowH, x + tableW, tableTop + sideTableH, tp)
                     }
-                    canvas.drawRect(x, tableTop, x + halfW, tableTop + sideTableH, if (builder.blackAndWhite) builder.strongBorderPaint else builder.borderPaint)
-                    canvas.drawLine(x, tableTop + tableHeaderH, x + halfW, tableTop + tableHeaderH, builder.borderPaint)
-                    canvas.drawLine(x, tableTop + tableHeaderH + maxRows * rowH, x + halfW, tableTop + tableHeaderH + maxRows * rowH, builder.borderPaint)
-                    val dividerX = x + halfW * 0.64f
+                    canvas.drawRect(x, tableTop, x + tableW, tableTop + sideTableH, if (builder.blackAndWhite) builder.strongBorderPaint else builder.borderPaint)
+                    canvas.drawLine(x, tableTop + tableHeaderH, x + tableW, tableTop + tableHeaderH, builder.borderPaint)
+                    canvas.drawLine(x, tableTop + tableHeaderH + maxRows * rowH, x + tableW, tableTop + tableHeaderH + maxRows * rowH, builder.borderPaint)
+                    val dividerX = x + tableW * 0.64f
                     canvas.drawLine(dividerX, tableTop, dividerX, tableTop + sideTableH, builder.borderPaint)
                 }
 
-                val nameW = halfW * 0.64f - 10f
-                val amtX = x + halfW * 0.64f + 4f
-                val amtW = halfW * 0.36f - 8f
+                val nameW = tableW * 0.64f - 10f
+                val amtX = x + tableW * 0.64f + 4f
+                val amtW = tableW * 0.36f - 8f
 
                 builder.drawTextInBox(title, x + 6f, tableTop + 6f, nameW, 8.0f, hdrTxtColor, bold = true)
                 builder.drawTextInBox("Amount (₹)", amtX, tableTop + 6f, amtW, 8.0f, hdrTxtColor, bold = true, align = PdfCellAlign.RIGHT)
@@ -1123,7 +1137,7 @@ object GstAndPayrollReportPdfGenerators {
                     val ry = tableTop + tableHeaderH + i * rowH
                     if (i > 0) {
                         builder.addDrawCommand { canvas ->
-                            canvas.drawLine(x, ry, x + halfW, ry, builder.borderPaint)
+                            canvas.drawLine(x, ry, x + tableW, ry, builder.borderPaint)
                         }
                     }
                     val entry = items.getOrNull(i)
@@ -1138,27 +1152,40 @@ object GstAndPayrollReportPdfGenerators {
                 builder.drawTextInBox(fmtAmt(totalPaise), amtX, totY + 6.5f, amtW, 8.0f, builder.effectiveAccentColor, bold = true, align = PdfCellAlign.RIGHT)
             }
 
-            drawSideTable(leftTableX, "EARNINGS", payslip.earnings, "Gross Pay", payslip.grossPayPaise)
-            drawSideTable(rightTableX, "DEDUCTIONS", payslip.deductions, "Total Deductions", payslip.totalDeductionsPaise)
+            if (hasDeductions) {
+                drawPayTable(leftTableX, halfW, "EARNINGS", nonEmptyEarnings, "Gross Pay", payslip.grossPayPaise)
+                drawPayTable(rightTableX, halfW, "DEDUCTIONS", nonEmptyDeductions, "Total Deductions", payslip.totalDeductionsPaise)
+            } else {
+                drawPayTable(leftTableX, builder.contentWidth, "EARNINGS", nonEmptyEarnings, "Gross Pay", payslip.grossPayPaise)
+            }
 
             builder.advanceY(sideTableH)
             builder.addBlockGap()
 
-            // 5. Highlighted Summary Box (Gross Pay | Total Deductions | NET PAY) + Amount in Words
+            // 5. Highlighted Summary Box + Amount in Words
             val netWords = IndianNumberToWords.toCurrencyWords(Money(payslip.netPayPaise))
             val summaryBoxH = 74f
             val highlightFill = if (builder.blackAndWhite) null else VanijyaReportPdfEngine.tintColor(builder.effectiveAccentColor, 0.08f)
 
             builder.drawBorderedSection(heightPt = summaryBoxH, fillColor = highlightFill) { topY, leftX, widthPt, _ ->
-                val third = widthPt / 3f
-                builder.drawTextInBox("GROSS PAY", leftX + 10f, topY + 8f, third - 16f, 7.0f, VanijyaPdfConstants.COLOR_TEXT_SECONDARY, bold = true)
-                builder.drawTextInBox(fmtRupee(payslip.grossPayPaise), leftX + 10f, topY + 20f, third - 16f, 11.5f, VanijyaPdfConstants.COLOR_TEXT_PRIMARY, bold = true)
+                if (hasDeductions) {
+                    val third = widthPt / 3f
+                    builder.drawTextInBox("GROSS PAY", leftX + 10f, topY + 8f, third - 16f, 7.0f, VanijyaPdfConstants.COLOR_TEXT_SECONDARY, bold = true)
+                    builder.drawTextInBox(fmtRupee(payslip.grossPayPaise), leftX + 10f, topY + 20f, third - 16f, 11.5f, VanijyaPdfConstants.COLOR_TEXT_PRIMARY, bold = true)
 
-                builder.drawTextInBox("TOTAL DEDUCTIONS", leftX + third + 8f, topY + 8f, third - 16f, 7.0f, VanijyaPdfConstants.COLOR_TEXT_SECONDARY, bold = true)
-                builder.drawTextInBox(fmtRupee(payslip.totalDeductionsPaise), leftX + third + 8f, topY + 20f, third - 16f, 11.5f, VanijyaPdfConstants.COLOR_ALERT_RED, bold = true)
+                    builder.drawTextInBox("TOTAL DEDUCTIONS", leftX + third + 8f, topY + 8f, third - 16f, 7.0f, VanijyaPdfConstants.COLOR_TEXT_SECONDARY, bold = true)
+                    builder.drawTextInBox(fmtRupee(payslip.totalDeductionsPaise), leftX + third + 8f, topY + 20f, third - 16f, 11.5f, VanijyaPdfConstants.COLOR_ALERT_RED, bold = true)
 
-                builder.drawTextInBox("NET PAYABLE", leftX + third * 2f + 8f, topY + 8f, third - 18f, 7.2f, builder.effectiveAccentColor, bold = true, align = PdfCellAlign.RIGHT)
-                builder.drawTextInBox(fmtRupee(payslip.netPayPaise), leftX + third * 2f + 8f, topY + 19f, third - 18f, 13.5f, builder.effectiveAccentColor, bold = true, align = PdfCellAlign.RIGHT)
+                    builder.drawTextInBox("NET PAYABLE", leftX + third * 2f + 8f, topY + 8f, third - 18f, 7.2f, builder.effectiveAccentColor, bold = true, align = PdfCellAlign.RIGHT)
+                    builder.drawTextInBox(fmtRupee(payslip.netPayPaise), leftX + third * 2f + 8f, topY + 19f, third - 18f, 13.5f, builder.effectiveAccentColor, bold = true, align = PdfCellAlign.RIGHT)
+                } else {
+                    val half = widthPt / 2f
+                    builder.drawTextInBox("GROSS PAY", leftX + 10f, topY + 8f, half - 16f, 7.0f, VanijyaPdfConstants.COLOR_TEXT_SECONDARY, bold = true)
+                    builder.drawTextInBox(fmtRupee(payslip.grossPayPaise), leftX + 10f, topY + 20f, half - 16f, 11.5f, VanijyaPdfConstants.COLOR_TEXT_PRIMARY, bold = true)
+
+                    builder.drawTextInBox("NET PAYABLE", leftX + half + 8f, topY + 8f, half - 18f, 7.2f, builder.effectiveAccentColor, bold = true, align = PdfCellAlign.RIGHT)
+                    builder.drawTextInBox(fmtRupee(payslip.netPayPaise), leftX + half + 8f, topY + 19f, half - 18f, 13.5f, builder.effectiveAccentColor, bold = true, align = PdfCellAlign.RIGHT)
+                }
 
                 builder.addDrawCommand { canvas ->
                     canvas.drawLine(leftX + 8f, topY + 42f, leftX + widthPt - 8f, topY + 42f, builder.borderPaint)
@@ -1194,22 +1221,49 @@ object GstAndPayrollReportPdfGenerators {
                 }
             }
 
-            // 6. Signature Lines + Computer Generated Payslip Note
-            val sigH = 66f
-            builder.drawBorderedSection(heightPt = sigH, drawBoxBorder = false, drawBottomRuleOnly = false) { topY, leftX, widthPt, _ ->
-                val lineY = topY + 34f
+            // 6. Signature Block (Employee left; Employer / Authorised Signatory + transparent signature PNG bottom-right)
+            val labels = PdfLabels(printSettings.labelLanguage)
+            val sigBodyH = ClassicGstInvoicePdfGenerator.computeAuthorisedSignatoryBlockHeight(
+                company = company,
+                compact = false,
+                showSignature = showSigForPayslip
+            )
+            val sigH = sigBodyH + 16f
+            builder.drawBorderedSection(heightPt = sigH, drawBoxBorder = false, drawBottomRuleOnly = false, addGapAfter = false) { topY, leftX, widthPt, _ ->
+                val halfW = widthPt / 2f
+                val leftLineY = topY + sigBodyH - 22f
                 builder.addDrawCommand { canvas ->
-                    canvas.drawLine(leftX + 12f, lineY, leftX + 165f, lineY, builder.borderPaint)
-                    canvas.drawLine(leftX + widthPt - 165f, lineY, leftX + widthPt - 12f, lineY, builder.borderPaint)
+                    canvas.drawLine(leftX + 12f, leftLineY, leftX + halfW - 24f, leftLineY, builder.borderPaint)
                 }
-                builder.drawTextInBox("Employer / Authorised Signatory", leftX + 12f, lineY + 4f, 155f, 7.4f, VanijyaPdfConstants.COLOR_TEXT_SECONDARY, bold = true)
-                builder.drawTextInBox("Employee Signature (${payslip.employeeName.take(20)})", leftX + widthPt - 165f, lineY + 4f, 155f, 7.4f, VanijyaPdfConstants.COLOR_TEXT_SECONDARY, bold = true, align = PdfCellAlign.RIGHT)
                 builder.drawTextInBox(
-                    "Computer generated payslip — no physical signature required unless requested.",
+                    "Employee Signature (${payslip.employeeName.take(22)})",
+                    leftX + 12f,
+                    leftLineY + 4f,
+                    halfW - 36f,
+                    7.4f,
+                    VanijyaPdfConstants.COLOR_TEXT_SECONDARY,
+                    bold = true,
+                    align = PdfCellAlign.CENTER
+                )
+                ClassicGstInvoicePdfGenerator.drawAuthorisedSignatoryColumn(
+                    builder = builder,
+                    company = company,
+                    firmName = firmName,
+                    signatureBitmap = signatureBitmap,
+                    showSignature = showSigForPayslip,
+                    authorisedLabel = labels.authorisedSignatory,
+                    x = leftX + halfW,
+                    topY = topY,
+                    width = halfW,
+                    height = sigBodyH,
+                    compact = false
+                )
+                builder.drawTextInBox(
+                    "Computer generated payslip — verified via Vanijya.",
                     leftX,
-                    topY + 52f,
+                    topY + sigBodyH + 4f,
                     widthPt,
-                    7.0f,
+                    6.8f,
                     VanijyaPdfConstants.COLOR_TEXT_SECONDARY,
                     align = PdfCellAlign.CENTER
                 )
@@ -1223,6 +1277,7 @@ object GstAndPayrollReportPdfGenerators {
             return result.copy(generationTimeMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L))
         } finally {
             logoBitmap?.takeIf { !it.isRecycled }?.recycle()
+            signatureBitmap?.takeIf { !it.isRecycled }?.recycle()
         }
     }
 }

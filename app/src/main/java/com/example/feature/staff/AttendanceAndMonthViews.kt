@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.filled.People
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -63,6 +65,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.sp
 import com.example.core.database.AttendanceEntity
 import com.example.core.database.EmployeeEntity
 import com.example.core.database.HolidayEntity
@@ -70,11 +74,17 @@ import com.example.core.database.LeaveBalanceEntity
 import com.example.core.database.LeaveTypeEntity
 import com.example.core.designsystem.BottomActionBar
 import com.example.core.designsystem.EmptyState
+import com.example.core.designsystem.EqualActionItem
+import com.example.core.designsystem.EqualActionRow
+import com.example.core.designsystem.EqualActionStyle
 import com.example.core.designsystem.GlassCard
 import com.example.core.designsystem.GlassSheet
 import com.example.core.designsystem.GlassSubScreen
+import com.example.core.designsystem.StatGrid
+import com.example.core.designsystem.StatGridItem
 import com.example.core.designsystem.StatusChip
 import com.example.core.designsystem.VanijyaButton
+import com.example.core.designsystem.vanijyaTabListBottomPadding
 import com.example.core.designsystem.vanijyaTextFieldColors
 import com.example.core.model.AttendanceCalculator
 import com.example.core.model.Step6AConstants
@@ -148,12 +158,13 @@ fun TodayAttendanceTabContent(
         }
     }
 
+    val listBottomPad = vanijyaTabListBottomPadding()
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .testTag("staff_today_attendance_list"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = listBottomPad),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 1. Date strip + calendar picker button
         item {
@@ -238,7 +249,7 @@ fun TodayAttendanceTabContent(
             }
         }
 
-        // 2. Summary Glass Card with counts & small Ring Chart
+        // 2. Summary Glass Card with header ring, 3x2 StatGrid, EqualActionRow & full-width tonal button
         item {
             GlassCard(
                 modifier = Modifier
@@ -246,29 +257,22 @@ fun TodayAttendanceTabContent(
                     .testTag("today_attendance_summary_card"),
                 cornerRadius = 24.dp,
                 accentTint = EmeraldPrimary,
-                contentPadding = PaddingValues(14.dp)
+                contentPadding = PaddingValues(16.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "Attendance Summary (${summary.totalActiveStaff} active)",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            SummaryStatItem("Present", summary.presentCount, EmeraldPrimary)
-                            SummaryStatItem("Absent", summary.absentCount, CoralError)
-                            SummaryStatItem("Half-day", summary.halfDayCount, AmberSale)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            SummaryStatItem("Leave", summary.leaveCount, PurchaseBlue)
-                            SummaryStatItem("Late", summary.lateCount, AmberSale)
-                            SummaryStatItem("Unmarked", summary.unmarkedCount, MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
+                    Text(
+                        text = "Attendance summary (${summary.totalActiveStaff} active)",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
                     AttendanceMiniRingChart(
                         present = summary.presentCount + summary.lateCount,
                         absent = summary.absentCount,
@@ -279,36 +283,58 @@ fun TodayAttendanceTabContent(
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    VanijyaButton(
-                        text = "Mark all present",
-                        icon = Icons.Default.CheckCircle,
-                        onClick = { onMarkAllPresent(selectedDateKey) },
-                        enabled = activeEmployees.isNotEmpty(),
-                        modifier = Modifier.weight(1.2f),
-                        testTag = "mark_all_present_btn"
-                    )
-                    OutlinedButton(
-                        onClick = onOpenMonthGrid,
-                        modifier = Modifier.weight(0.9f).testTag("open_month_grid_btn"),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
-                    ) {
-                        Icon(Icons.Default.GridOn, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Month view", maxLines = 1, softWrap = false)
-                    }
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                TextButton(
+                StatGrid(
+                    columns = 3,
+                    items = listOf(
+                        StatGridItem("Present", "${summary.presentCount}", EmeraldPrimary, testTag = "att_stat_present"),
+                        StatGridItem("Absent", "${summary.absentCount}", CoralError, testTag = "att_stat_absent"),
+                        StatGridItem("Half-day", "${summary.halfDayCount}", AmberSale, testTag = "att_stat_halfday"),
+                        StatGridItem("Leave", "${summary.leaveCount}", PurchaseBlue, testTag = "att_stat_leave"),
+                        StatGridItem("Late", "${summary.lateCount}", AmberSale, testTag = "att_stat_late"),
+                        StatGridItem("Unmarked", "${summary.unmarkedCount}", MaterialTheme.colorScheme.onSurfaceVariant, testTag = "att_stat_unmarked")
+                    ),
+                    testTag = "attendance_summary_stat_grid"
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+                EqualActionRow(
+                    actions = listOf(
+                        EqualActionItem(
+                            label = "Mark all present",
+                            icon = Icons.Default.CheckCircle,
+                            onClick = { onMarkAllPresent(selectedDateKey) },
+                            style = EqualActionStyle.PRIMARY,
+                            enabled = activeEmployees.isNotEmpty(),
+                            testTag = "mark_all_present_btn"
+                        ),
+                        EqualActionItem(
+                            label = "Month view",
+                            icon = Icons.Default.GridOn,
+                            onClick = onOpenMonthGrid,
+                            style = EqualActionStyle.OUTLINED,
+                            testTag = "open_month_grid_btn"
+                        )
+                    ),
+                    testTag = "attendance_summary_action_row"
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+                FilledTonalButton(
                     onClick = onOpenLeaveAndHolidays,
-                    modifier = Modifier.align(Alignment.End).testTag("open_leave_holidays_btn")
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("open_leave_holidays_btn")
                 ) {
-                    Icon(Icons.Default.EventAvailable, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Leave requests & Holidays")
+                    Icon(Icons.Default.EventAvailable, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Leave requests and holidays",
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -464,26 +490,24 @@ fun AttendanceEditSheet(
         title = employee.fullName,
         subtitle = "Attendance • ${Step6AConstants.formatDateKey(dateKey, "EEE, dd MMM yyyy")}",
         bottomBar = {
-            BottomActionBar {
-                VanijyaButton(
-                    text = "Save Attendance",
-                    icon = Icons.Default.Check,
-                    onClick = {
-                        val otHrs = overtimeHoursText.trim().toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
-                        val otMins = kotlin.math.round(otHrs * 60.0).toInt()
-                        onSave(
-                            selectedStatus,
-                            if (selectedStatus == Step6AConstants.ATT_PAID_LEAVE) selectedLeaveTypeId else "",
-                            checkIn.trim(),
-                            checkOut.trim(),
-                            otMins,
-                            note.trim()
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    testTag = "attendance_sheet_save_btn"
-                )
-            }
+            VanijyaButton(
+                text = "Save Attendance",
+                icon = Icons.Default.Check,
+                onClick = {
+                    val otHrs = overtimeHoursText.trim().toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+                    val otMins = kotlin.math.round(otHrs * 60.0).toInt()
+                    onSave(
+                        selectedStatus,
+                        if (selectedStatus == Step6AConstants.ATT_PAID_LEAVE) selectedLeaveTypeId else "",
+                        checkIn.trim(),
+                        checkOut.trim(),
+                        otMins,
+                        note.trim()
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(),
+                testTag = "attendance_sheet_save_btn"
+            )
         }
     ) {
         Text("Status", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))

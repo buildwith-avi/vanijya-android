@@ -54,4 +54,89 @@ Audit baseline: Full walkthrough across all app modules (`Welcome & Restore`, `L
 - **Data Integrity & Sample Business (`SettingsDataIntegrityAndHelpSubScreens.kt`)**: Visual inspection at 1.3x AMOLED (`step9b_data_integrity_amoled_1_3x.png`) caught the `"Database Health"` title squeezing `StatusChip("Healthy")` and `"SQLite PRAGMA integrity_check"` wrapping `"OK"` vertically -> added `Modifier.weight(1f)` + ellipsis on the title row and `Modifier.weight(1f)` on the metric label with `maxLines = 1, softWrap = false` on the right status value, then re-verified clean single-line `• Healthy` and `✓ OK` alignment.
 - **Offline Help Centre (`SettingsDataIntegrityAndHelpSubScreens.kt`)**: Verified at 1.3x Dark (`step9b_help_centre_dark_1_3x.png`): live search bar, category filter chips, collapsible step-by-step guides, and in-app action jump links scale cleanly with zero overlap.
 
+---
 
+## Bug A & Bug B Deep UI Audit — Glass Layering & Keyboard / IME Insets
+
+### 1. Verified Root Causes
+
+#### BUG A — White Rectangular Patches Inside Glass Cards, Ghost Swipe Labels & Clipped Top Bars (Especially Light Theme)
+1. **Unconditional `SwipeToDismissBox` background rendered at rest (`BillingComponents.kt:ItemLineCard`, `ExpensesTab.kt`)**:
+   - Both `ItemLineCard` and `ExpensesTab` rendered a `CoralError` box containing the Delete bin icon and `"Remove"` text unconditionally behind a translucent foreground card (`surface.copy(alpha = 0.90f)`), making `"Remove"` and the bin icon visibly ghost through every line item at rest.
+2. **Double-layered glass, translucent shadows, and `Modifier.alpha()` offscreen layers (`VanijyaComponents.kt:GlassCard`, `BillingComponents.kt:SectionCard` & `BillSummaryCard`)**:
+   - `GlassCard` applied `.shadow(10.dp, shape)` underneath a translucent 68%-white `GlassFillLight` fill and an uneven vertical `accentTint` gradient, AND was nested inside `GlassSheet` across 30+ sheets (including Switch Firm cards, Notifications, Avatar menu, Payroll, Bank Reconciliation, Parties, Stock, GST Filing Calendar, Cheque Register, Recurring Invoices, Firm Delete, Loans, CA Pack, Help, and About), producing distinct lighter rectangular bands behind text lines.
+   - `SectionCard` used translucent `surface.copy(alpha = 0.88f)` + `tonalElevation = 4.dp` + `shadowElevation = 2.dp` with translucent inner `Surface` boxes, while `BillSummaryCard` applied `Modifier.alpha(0.62f)` to entire `Row`s (Discount, Other charges, Round off), forcing Compose to allocate offscreen `graphicsLayer` rectangular patches behind text in the Light theme.
+3. **Translucent / floating top bars on full-screen editors & report/search screens (`SalesFoundationScreen.kt`, `VanijyaComponents.kt:GlassSubScreen` & `GlassFullScreenEditor`, `GlobalSearchScreen.kt`, `ExpenseFormScreen.kt`, `EmployeeFormScreen.kt`, `ReportsFoundationScreen.kt`)**:
+   - Top bars used floating `SectionCard` or translucent `glass.cardFillElevated` without a bottom divider, allowing scrolled card content to bleed and clip visibly behind the header title.
+
+#### BUG B — Screen Turns Blank / Pale When the Soft Keyboard Opens
+1. **Triple-applied IME bottom insets bypassing `consumeWindowInsets` (`VanijyaComponents.kt`, `CashBookTab.kt`, 20+ sheets)**:
+   - `AndroidManifest.xml` correctly sets `android:windowSoftInputMode="adjustResize"`, and Material 3 (`composeBom = 2024.09.00` / M3 `1.3.0`) `ModalBottomSheet` internally applies `imePadding()` on its dialog root and consumes `WindowInsets.ime`.
+   - Previously, `BottomActionBar` read `WindowInsets.ime.asPaddingValues().calculateBottomPadding()` — which **bypasses Compose's `consumeWindowInsets`** and added a second `~320dp` blank inset inside `GlassSheet.bottomBar`.
+   - Worse, over 20 sheets (including **Cash In / Cash Out** in `CashBookTab.kt`, `BankAccountsTab.kt`, `BankReconciliationSheet.kt`, `BackupRestoreScreens.kt:SheetBottomActionBar`, `BackupDataToolsScreens.kt`, `LeaveAndHolidaysScreens.kt`, `AttendanceAndMonthViews.kt`, `Gstr2bReconciliationScreen.kt`, `Gstr3bAndTaxPayableScreens.kt`, `FilingCalendarEnhancedScreen.kt`, `InvoiceComplianceHelperCards.kt`, `VyaparImportScreen.kt`) also wrapped their `bottomBar` content in a second `BottomActionBar { ... }`, stacking IME padding a **third time (`~640dp` of empty space)** and crushing the scrollable body (`weight(1f, fill = false)`) to `0dp` height — turning the screen into a pale empty sheet above the keyboard.
+2. **Search pickers hosted inside `ModalBottomSheet` (`BillingComponents.kt:ItemEditSheet`)**:
+   - Hosting a searchable item/party catalog picker inside a modal sheet amplified keyboard resize jumps and cramped results on `360dp` screens.
+3. **Unconsumed root status-bar insets (`VanijyaNavigation.kt`)**:
+   - The root container applied `windowInsetsPadding(statusBars.union(displayCutout))` without `.consumeWindowInsets(...)`, risking double top padding on full-screen child forms.
+
+---
+
+### 2. Shared Architectural Fixes Applied
+- **`VanijyaSheetsAndForms.kt` (NEW shared primitives)**:
+  - `LocalInsideGlassContainer` & `LocalInsideBottomActionBar` runtime `CompositionLocal` guards preventing double glass/shadow and double IME/navigation-bar padding even if misused.
+  - `GlassCardFlat`: zero-shadow, zero-blur flat tonal card (`clip(shape)` strictly BEFORE `background`, `border`, and `clickable`) for use inside sheets, dialogs, and nested surfaces.
+  - `VanijyaBottomSheet`: wraps `ModalBottomSheet(contentWindowInsets = { WindowInsets(0, 0, 0, 0) }, containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp)`, caps sheet height to `<= 90%` via `BoxWithConstraints`, pins header + close button + divider outside scroll, scrolls body cleanly, and pins an opaque `bottomBar` applying `windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)).consumeWindowInsets(...)` **exactly once**.
+  - `VanijyaFormScreen`: full-screen opaque editor & picker shell with `BackHandler`, opaque `surface` top bar + `HorizontalDivider`, optional `topBarBottomContent` for pinned search inputs, bounded scrollable or `LazyColumn` body, and pinned opaque `BottomActionBar`.
+  - `Modifier.bringIntoViewOnFocus()`: auto-scrolls focused inputs above the soft keyboard.
+- **`VanijyaComponents.kt`**:
+  - `GlassCard` auto-downgrades to `GlassCardFlat` inside `LocalInsideGlassContainer`, removes translucent drop shadows, clips strictly before background/border/ripple, and uses `>= 94%` crisp container fill in Light theme.
+  - `BottomActionBar` switches from `asPaddingValues()` to `windowInsetsPadding(...).consumeWindowInsets(...)`, renders opaque `MaterialTheme.colorScheme.surface` with `tonalElevation = 0.dp` and top `HorizontalDivider`, and becomes a safe pass-through inside `LocalInsideBottomActionBar`.
+  - `GlassSheet` delegates directly to `VanijyaBottomSheet`; `GlassFullScreenEditor` delegates directly to `VanijyaFormScreen`; `GlassSubScreen` uses an opaque `surface` top bar + `HorizontalDivider`.
+- **Drag-Only Swipe Backgrounds**:
+  - `ItemLineCard` (`BillingComponents.kt`) and `ExpensesTab.kt` NEVER compose swipe-to-dismiss backgrounds at rest; backgrounds compose only when `dismissDirection == EndToStart || targetValue == EndToStart`, fade alpha by `dismissState.progress`, and clip strictly to `RoundedCornerShape(20.dp)`.
+- **Full-Screen Search Pickers**:
+  - `ItemEditSheet` (`fullscreen_item_picker_screen`) and `FullScreenPartyPickerPage` (`fullscreen_party_picker_screen`) now run as full-screen `VanijyaFormScreen` pages with pinned search in the opaque top bar; `GlobalSearchScreen` uses an opaque top bar + divider + single IME-aware `LazyColumn`.
+
+---
+
+### 3. Complete Screen, Sheet & Dialog Audit Matrix (Light, Dark & AMOLED)
+
+| Screen / Sheet / Dialog | File | Bug A Status | Bug B Status | Fix Applied |
+|---|---|---|---|---|
+| **Billing Builder (All Doc Types: Sale, Purchase, Quotation, Order, Challan, Returns)** | `SalesFoundationScreen.kt`, `BillingComponents.kt` | Fixed | Fixed | Opaque `builder_opaque_top_bar` + divider; opaque `SectionCard` (`tonalElevation = 0.dp`); drag-only `SwipeToDismissBox` (zero ghost `"Remove"`); removed `Modifier.alpha()` offscreen row patches in `BillSummaryCard`; `bringIntoViewOnFocus()` on inputs. |
+| **Item Picker & Line Editor** | `BillingComponents.kt` | Fixed | Fixed | Converted from `ModalBottomSheet` to full-screen `VanijyaFormScreen` (`fullscreen_item_picker_screen`) with search pinned in opaque top bar and pinned `BottomActionBar`. |
+| **Party Picker** | `BillingComponents.kt`, `SalesFoundationScreen.kt` | Fixed | Fixed | Added full-screen `FullScreenPartyPickerPage` (`fullscreen_party_picker_screen`) with pinned search in opaque top bar; wired from `PartyCard`. |
+| **Quick-Add Party Sheet** | `SalesFoundationScreen.kt` | Fixed | Fixed | Converted from `AlertDialog` to `VanijyaBottomSheet` (`quick_add_party_sheet`) with `bringIntoViewOnFocus()` and single pinned footer. |
+| **Cheque Register & Recurring Invoices Sheets** | `SalesFoundationScreen.kt` | Fixed | Verified | Replaced nested `GlassCard` inside `GlassSheet` with `GlassCardFlat`; inherits `VanijyaBottomSheet`. |
+| **Cash In / Cash Out / Adjustment & Close Day Sheets** | `CashBookTab.kt` | Fixed | Fixed | Migrated to `VanijyaBottomSheet`, removed duplicate `BottomActionBar` wrapper (eliminating triple IME inset blank screen), replaced nested `GlassCard` with `GlassCardFlat`, added `bringIntoViewOnFocus()`. |
+| **Bank Accounts, Cheque Bounce, Manual Bank Entry & Transfer Sheets** | `BankAccountsTab.kt` | Verified | Fixed | Removed duplicate `BottomActionBar` inside all 4 sheets; inherits `VanijyaBottomSheet` single IME inset. |
+| **Bank Reconciliation & CSV Import Sheets** | `BankReconciliationSheet.kt` | Fixed | Fixed | Removed duplicate `BottomActionBar` inside `BankCsvImportSheet`; replaced all 4 nested `GlassCard`s with `GlassCardFlat`. |
+| **Expenses Tab & Expense Form** | `ExpensesTab.kt`, `ExpenseFormScreen.kt` | Fixed | Verified | Fixed drag-only `SwipeToDismissBox` in `ExpensesTab`; converted `ExpenseFormScreen` top bar to opaque `surface` + divider; opaque `BottomActionBar`. |
+| **Loans & EMI Editor Sheet** | `LoansTab.kt` | Fixed | Verified | Replaced nested `GlassCard` with `GlassCardFlat`; inherits `VanijyaBottomSheet`. |
+| **Dashboard, Switch Firm, Notifications, Avatar Menu, Help & About Sheets** | `HomeDashboardScreen.kt`, `VanijyaNavigation.kt` | Fixed | Verified | Converted Switch Firm to `VanijyaBottomSheet`; replaced all nested `GlassCard`s across both Switch Firm sheets, Notifications, Avatar menu, Help, and About sheets with `GlassCardFlat`; added `.consumeWindowInsets(rootTopInsets)` at shell root. |
+| **Global Search** | `GlobalSearchScreen.kt` | Fixed | Fixed | Opaque `surface` top search bar + `HorizontalDivider`; `LazyColumn(weight(1f))` with single `navigationBars.union(ime)` + `consumeWindowInsets`. |
+| **Parties Tab, Reminder, Aging, CSV Import & Contacts Sheets** | `PartiesFoundationScreen.kt` | Fixed | Verified | Replaced all 5 nested `GlassCard`s inside `GlassSheet`s with `GlassCardFlat`; `GlassFullScreenEditor` delegates to opaque `VanijyaFormScreen`. |
+| **Stock / Items Tab, Bulk Import & HSN Directory Sheets** | `ItemsFoundationScreen.kt` | Fixed | Verified | Replaced nested `GlassCard`s in Bulk Import and HSN Directory sheets with `GlassCardFlat`; `GlassFullScreenEditor` delegates to opaque `VanijyaFormScreen`. |
+| **Staff: Employee Form, Attendance, Leave, Holidays & Payroll Sheets** | `EmployeeFormScreen.kt`, `AttendanceAndMonthViews.kt`, `LeaveAndHolidaysScreens.kt`, `PayrollSheets.kt` | Fixed | Fixed | Opaque `surface` top bar + divider on `EmployeeFormScreen`; removed duplicate `BottomActionBar` in 4 sheets (`Attendance`, `Leave`, `LeaveType`, `Holiday`); replaced all 4 nested `GlassCard`s in `PayrollSheets` with `GlassCardFlat`. |
+| **Reports Catalogue, Report Detail & Drill-Down Sheets** | `ReportsFoundationScreen.kt`, `FinancialStatementsDetailContent.kt` | Fixed | Verified | Opaque `surface` top bar + divider on Report Detail; replaced nested `GlassCard` in drill-down sheet with `GlassCardFlat`. |
+| **GST Hub, GSTR-2B, GSTR-3B, Filing Calendar & E-Invoice / E-Way Sheets** | `Gstr2bReconciliationScreen.kt`, `Gstr3bAndTaxPayableScreens.kt`, `FilingCalendarEnhancedScreen.kt`, `InvoiceComplianceHelperCards.kt` | Fixed | Fixed | Removed duplicate `BottomActionBar` in 6 GST sheets; replaced 3 nested `GlassCard`s in Filing Calendar diff/due-date sheets with `GlassCardFlat`. |
+| **Tax & ITR Hub, CA Pack Ready Sheet** | `FyEndChecklistAndCaPackScreens.kt`, `TaxDetailsSettingsScreen.kt`, `PresumptiveAndAssetsScreens.kt`, `TdsAdvanceTaxAndRecoScreens.kt` | Fixed | Verified | Replaced nested `GlassCard` in CA Pack Ready sheet with `GlassCardFlat`; all sheets inherit `VanijyaBottomSheet`. |
+| **Settings, Logo/Signature Dialogs, Firm Delete, Backup/Restore & Vyapar Import** | `BackupRestoreScreens.kt`, `BackupDataToolsScreens.kt`, `VyaparImportScreen.kt`, `FirmDeleteDialogsAndRecentlyDeleted.kt`, `LogoAndSignatureSetupDialogs.kt` | Fixed | Fixed | Removed duplicate `BottomActionBar` in `SheetBottomActionBar` (fixing 8 backup/restore sheets), `BackupDataToolsScreens` (3 sheets), and `VyaparImportScreen`; replaced nested `GlassCard` in `FirmDeleteCautionSheet` with `GlassCardFlat`; set `tonalElevation = 0.dp` + border on `SignaturePadDialog`. |
+| **Billing FilterSheet & Dialogs** | `FilterComponents.kt`, `VanijyaNavigation.kt`, `HomeDashboardScreen.kt` | Verified | Verified | `FilterSheet` delegates to `VanijyaBottomSheet`; all `AlertDialog`s use opaque `MaterialTheme.colorScheme.surface` container color. |
+
+---
+
+### 4. Automated Verification & On-Device Keyboard Test Matrix
+
+#### Automated JVM / Robolectric Coverage (`BugABugBUiFixesRobolectricTest`)
+- **Static Nesting Guard**: Scans every `.kt` file in `app/src/main/java/com/example/` — enforces **0** `GlassCard`s nested inside `GlassCard`/`GlassSheet`/`VanijyaBottomSheet`, **0** `BottomActionBar`s nested inside `GlassSheet`/`VanijyaBottomSheet`, and **100%** drag-guarded `SwipeToDismissBox` backgrounds.
+- **Runtime CompositionLocal Guard**: Verifies `LocalInsideGlassContainer` and `LocalInsideBottomActionBar` auto-protection.
+- **Simulated IME Open/Close Tests** (`360dp` width, `1.3x` font scale): Cash In (`Record Cash In`), Full-Screen Item Picker, Full-Screen Party Picker, and Global Search — verifies header, focused input, and primary action button stay displayed with non-zero bounds while IME is open and restore cleanly when IME closes.
+- **Light / Dark / AMOLED Visual Screenshots** (`app/build/reports/bug_ab_screenshots/`): `new_purchase_{light,dark,amoled}.png` (asserting 0 ghost `"Remove"` nodes at rest + opaque top bar), `switch_firm_sheet_{light,dark,amoled}.png`, and `keyboard_open_cash_sheet_{light,dark,amoled}.png`.
+
+#### Real-Device Manual Keyboard & Visual QA Checklist
+Because this build environment runs headless JVM/Robolectric tests without a physical touchscreen/IME service, verify on physical Android devices (API 29–35, Light/Dark/AMOLED, `1.0x` and `1.3x` font scale, portrait & landscape, 3-button & gesture navigation):
+- [ ] **Gboard (default Android IME)**: Open Cash In / Cash Out, type amount + note, verify header/field/Save stay visible and smooth with zero blank flash; dismiss keyboard with back gesture and verify layout snaps back cleanly.
+- [ ] **Samsung Keyboard & SwiftKey (with suggestion strip / toolbar enabled)**: Repeat on Billing Builder (New Purchase, Party Picker, Item Picker, Quick Add Party, Bill Summary freight/discount fields) and Global Search; confirm taller IME toolbars do not cover the focused field or pinned `BottomActionBar`.
+- [ ] **Landscape Orientation & Multi-Window / Split Screen**: Focus fields inside Cash In sheet, Expense Form, and Employee Form; verify body scrolls smoothly to bring focused input into view above IME.
+- [ ] **Light Theme Visual Inspection**: Inspect New Purchase screen (top bar while scrolling, Bill Summary rows, Item cards at rest & mid-swipe), Switch Firm sheet cards, and Avatar menu — confirm zero white rectangular patches, zero ghost `"Remove"` icon at rest, and zero text clipping under the top bar.

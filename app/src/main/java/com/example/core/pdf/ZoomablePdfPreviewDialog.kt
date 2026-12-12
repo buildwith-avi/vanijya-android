@@ -42,11 +42,14 @@ import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -121,7 +124,10 @@ data class PdfPreviewRequest(
     val defaultShareMode: PdfShareMode = PdfShareMode.PDF,
     val onShareAsImage: ((File) -> Unit)? = null,
     val onThermalPrint: ((File) -> Unit)? = null,
-    val renderVersion: Int = 0
+    val renderVersion: Int = 0,
+    val showAddBrandingPrompt: Boolean = false,
+    val brandingPromptText: String = "Add your logo and signature",
+    val onOpenBrandingSetup: (() -> Unit)? = null
 )
 
 /**
@@ -177,7 +183,10 @@ fun ZoomablePdfPreviewDialog(
     defaultShareMode: PdfShareMode = PdfShareMode.PDF,
     onShareAsImage: ((File) -> Unit)? = null,
     onThermalPrint: ((File) -> Unit)? = null,
-    renderVersion: Int = 0
+    renderVersion: Int = 0,
+    showAddBrandingPrompt: Boolean = false,
+    brandingPromptText: String = "Add your logo and signature",
+    onOpenBrandingSetup: (() -> Unit)? = null
 ) {
     val host = LocalPdfPreviewHost.current
     if (host != null) {
@@ -200,7 +209,10 @@ fun ZoomablePdfPreviewDialog(
             defaultShareMode = defaultShareMode,
             onShareAsImage = onShareAsImage,
             onThermalPrint = onThermalPrint,
-            renderVersion = renderVersion
+            renderVersion = renderVersion,
+            showAddBrandingPrompt = showAddBrandingPrompt,
+            brandingPromptText = brandingPromptText,
+            onOpenBrandingSetup = onOpenBrandingSetup
         )
         SideEffect {
             host.show(request)
@@ -228,7 +240,10 @@ fun ZoomablePdfPreviewDialog(
             defaultShareMode = defaultShareMode,
             onShareAsImage = onShareAsImage,
             onThermalPrint = onThermalPrint,
-            renderVersion = renderVersion
+            renderVersion = renderVersion,
+            showAddBrandingPrompt = showAddBrandingPrompt,
+            brandingPromptText = brandingPromptText,
+            onOpenBrandingSetup = onOpenBrandingSetup
         )
     }
 }
@@ -263,7 +278,10 @@ fun ZoomablePdfPreviewScreen(
     defaultShareMode: PdfShareMode = PdfShareMode.PDF,
     onShareAsImage: ((File) -> Unit)? = null,
     onThermalPrint: ((File) -> Unit)? = null,
-    renderVersion: Int = 0
+    renderVersion: Int = 0,
+    showAddBrandingPrompt: Boolean = false,
+    brandingPromptText: String = "Add your logo and signature",
+    onOpenBrandingSetup: (() -> Unit)? = null
 ) {
     BackHandler(onBack = onDismiss)
     var activeShareMode by remember(defaultShareMode) { mutableStateOf(defaultShareMode) }
@@ -528,6 +546,46 @@ fun ZoomablePdfPreviewScreen(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+
+                // Friendly missing logo / signature prompt chip opening Business Profile
+                if (showAddBrandingPrompt && onOpenBrandingSetup != null) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AssistChip(
+                                onClick = onOpenBrandingSetup,
+                                label = {
+                                    Text(
+                                        text = brandingPromptText,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Draw,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                colors = AssistChipDefaults.assistChipColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                    labelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    leadingIconContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                ),
+                                modifier = Modifier.testTag("pdf_preview_add_branding_chip")
+                            )
                         }
                     }
                 }

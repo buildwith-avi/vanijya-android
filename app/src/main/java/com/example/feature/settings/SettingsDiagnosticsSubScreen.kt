@@ -120,7 +120,7 @@ fun DiagnosticsSubScreen(
                     }
 
                     DiagRow("App version", "${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})")
-                    DiagRow("Database schema", "Room v${VanijyaDatabase.CURRENT_SCHEMA_VERSION} (SQLCipher)")
+                    DiagRow("Data format", "Version ${VanijyaDatabase.CURRENT_SCHEMA_VERSION} (Encrypted)")
                     DiagRow("Android API", "API ${Build.VERSION.SDK_INT}")
                     DiagRow(
                         "Internal storage",

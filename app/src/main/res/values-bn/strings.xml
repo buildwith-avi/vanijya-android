@@ -170,7 +170,7 @@
     <string name="settings_reset_app">অ্যাপ রিসেট করুন</string>
     <string name="settings_sec_about">১০. অ্যাপ সম্পর্কে</string>
     <string name="settings_works_offline">সম্পূর্ণ অফলাইনে কাজ করে</string>
-    <string name="settings_privacy_note">১০০% স্থানীয় গোপনীয়তার নিশ্চয়তা: বাণিজ্যে কোনো ইন্টারনেট অনুমতি নেই। আপনার সব হিসাব, জিএসটি ও পে-রোল ডেটা SQLCipher 256-bit AES দ্বারা আপনার ফোনেই এনক্রিপ্টেড থাকে।</string>
+    <string name="settings_privacy_note">১০০% স্থানীয় গোপনীয়তার নিশ্চয়তা: বাণিজ্য ইন্টারনেট ছাড়াই সম্পূর্ণ অফলাইনে কাজ করে। আপনার সব হিসাব, জিএসটি ও বেতনের তথ্য আপনার ফোনেই এনক্রিপ্ট হয়ে নিরাপদ থাকে।</string>
 
     <!-- Common Actions, Dialogs, Statuses, PDF & Backup -->
     <string name="action_save">সংরক্ষণ</string>

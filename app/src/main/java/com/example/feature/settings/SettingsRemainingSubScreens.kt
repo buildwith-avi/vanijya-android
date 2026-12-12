@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -28,28 +29,36 @@ import androidx.compose.material.icons.filled.AddBusiness
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Draw
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockReset
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -85,12 +94,14 @@ import com.example.core.database.RolePermissionEntity
 import com.example.core.database.RoundingModeOption
 import com.example.core.database.ThemeMode
 import com.example.core.database.UnitConversionEntity
+import com.example.core.designsystem.GlassSheet
 import com.example.core.designsystem.StatusChip
 import com.example.core.designsystem.VanijyaButton
 import com.example.core.designsystem.VanijyaSnackbarType
 import com.example.core.designsystem.rememberVanijyaSnackbarController
 import com.example.core.designsystem.vanijyaCheckboxColors
 import com.example.core.designsystem.vanijyaFilterChipColors
+import com.example.core.designsystem.vanijyaSwitchColors
 import com.example.core.designsystem.vanijyaTextFieldColors
 import com.example.core.model.AppRole
 import com.example.core.model.Money
@@ -355,6 +366,8 @@ fun BusinessProfileSubScreen(
     val initialStateName = activeCompany?.stateName ?: "Maharashtra"
     val initialLogoUri = activeCompany?.logoUri ?: ""
     val initialSigUri = activeCompany?.signatureUri ?: ""
+    val initialSignatoryName = activeCompany?.signatoryName ?: ""
+    val initialSignatoryDesignation = activeCompany?.signatoryDesignation ?: ""
 
     var bizName by remember(activeCompany?.id, initialName) { mutableStateOf(initialName) }
     var bizOwnerName by remember(activeCompany?.id, initialOwner) { mutableStateOf(initialOwner) }
@@ -367,14 +380,8 @@ fun BusinessProfileSubScreen(
     var bizStateName by remember(activeCompany?.id, initialStateName) { mutableStateOf(initialStateName) }
     var bizLogoUri by remember(activeCompany?.id, initialLogoUri) { mutableStateOf(initialLogoUri) }
     var bizSignatureUri by remember(activeCompany?.id, initialSigUri) { mutableStateOf(initialSigUri) }
-
-    val logoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri -> if (uri != null) bizLogoUri = uri.toString() }
-
-    val signaturePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri -> if (uri != null) bizSignatureUri = uri.toString() }
+    var bizSignatoryName by remember(activeCompany?.id, initialSignatoryName) { mutableStateOf(initialSignatoryName) }
+    var bizSignatoryDesignation by remember(activeCompany?.id, initialSignatoryDesignation) { mutableStateOf(initialSignatoryDesignation) }
 
     val gstinValidation = remember(bizGstin) { Validators.validateGstin(bizGstin) }
     val hasUnsaved = bizName != initialName ||
@@ -387,7 +394,9 @@ fun BusinessProfileSubScreen(
         bizStateCode != initialStateCode ||
         bizStateName != initialStateName ||
         bizLogoUri != initialLogoUri ||
-        bizSignatureUri != initialSigUri
+        bizSignatureUri != initialSigUri ||
+        bizSignatoryName != initialSignatoryName ||
+        bizSignatoryDesignation != initialSignatoryDesignation
 
     SettingsSubScreenScaffold(
         title = "Business profile",
@@ -409,7 +418,9 @@ fun BusinessProfileSubScreen(
                         stateCode = bizStateCode,
                         stateName = bizStateName,
                         logoUri = bizLogoUri,
-                        signatureUri = bizSignatureUri
+                        signatureUri = bizSignatureUri,
+                        signatoryName = bizSignatoryName.trim(),
+                        signatoryDesignation = bizSignatoryDesignation.trim()
                     )
                 )
                 snackbar.show("Saved", VanijyaSnackbarType.SUCCESS)
@@ -427,6 +438,8 @@ fun BusinessProfileSubScreen(
             bizStateName = initialStateName
             bizLogoUri = initialLogoUri
             bizSignatureUri = initialSigUri
+            bizSignatoryName = initialSignatoryName
+            bizSignatoryDesignation = initialSignatoryDesignation
         },
         listState = listState,
         snackbarHostState = snackbar.hostState,
@@ -555,43 +568,96 @@ fun BusinessProfileSubScreen(
             }
         }
 
-        // Section 3: collapsed by default
+        // Section 3: Logo, Signature & Authorised Signatory
         item {
+            val brandingSummary = when {
+                bizLogoUri.isNotBlank() && bizSignatureUri.isNotBlank() -> "Logo & signature configured"
+                bizLogoUri.isNotBlank() -> "Logo set • Add signature"
+                bizSignatureUri.isNotBlank() -> "Signature set • Add logo"
+                else -> "Add logo, draw or pick signature"
+            }
             CollapsibleSection(
                 sectionKey = "biz_branding",
                 title = "Logo & Signature",
-                subtitle = "Zero-permission photo picker",
-                defaultExpanded = false,
+                subtitle = brandingSummary,
+                defaultExpanded = true,
                 expandedStateMap = expandedSections,
                 testTag = "settings_biz_branding_section"
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    VanijyaButton(
-                        text = if (bizLogoUri.isBlank()) "Select Logo" else "Update Logo",
-                        icon = Icons.Default.Image,
-                        isOutlined = true,
-                        onClick = {
-                            logoPicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                BusinessLogoAndSignatureEditor(
+                    companyId = activeCompany?.id ?: "default",
+                    logoUri = bizLogoUri,
+                    signatureUri = bizSignatureUri,
+                    onLogoUpdated = { path ->
+                        bizLogoUri = path
+                        if (activeCompany != null) {
+                            onSaveBusinessProfile(
+                                activeCompany.copy(
+                                    businessName = bizName.trim().ifBlank { activeCompany.businessName },
+                                    ownerName = bizOwnerName.trim(),
+                                    address = bizAddress.trim(),
+                                    phone = bizPhone.trim(),
+                                    email = bizEmail.trim(),
+                                    gstin = bizGstin.trim().uppercase(),
+                                    pan = bizPan.trim().uppercase(),
+                                    stateCode = bizStateCode,
+                                    stateName = bizStateName,
+                                    logoUri = path,
+                                    signatureUri = bizSignatureUri,
+                                    signatoryName = bizSignatoryName.trim(),
+                                    signatoryDesignation = bizSignatoryDesignation.trim()
+                                )
                             )
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                    VanijyaButton(
-                        text = if (bizSignatureUri.isBlank()) "Signature" else "Update Sign",
-                        icon = Icons.Default.Draw,
-                        isOutlined = true,
-                        onClick = {
-                            signaturePicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        }
+                    },
+                    onSignatureUpdated = { path ->
+                        bizSignatureUri = path
+                        if (activeCompany != null) {
+                            onSaveBusinessProfile(
+                                activeCompany.copy(
+                                    businessName = bizName.trim().ifBlank { activeCompany.businessName },
+                                    ownerName = bizOwnerName.trim(),
+                                    address = bizAddress.trim(),
+                                    phone = bizPhone.trim(),
+                                    email = bizEmail.trim(),
+                                    gstin = bizGstin.trim().uppercase(),
+                                    pan = bizPan.trim().uppercase(),
+                                    stateCode = bizStateCode,
+                                    stateName = bizStateName,
+                                    logoUri = bizLogoUri,
+                                    signatureUri = path,
+                                    signatoryName = bizSignatoryName.trim(),
+                                    signatoryDesignation = bizSignatoryDesignation.trim()
+                                )
                             )
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+                        }
+                    },
+                    onStatusMessage = { msg -> snackbar.show(msg, VanijyaSnackbarType.SUCCESS) }
+                )
+
+                OutlinedTextField(
+                    value = bizSignatoryName,
+                    onValueChange = { bizSignatoryName = it },
+                    label = { Text("Authorised signatory name (optional)") },
+                    placeholder = { Text("e.g., Rajesh Sharma") },
+                    singleLine = true,
+                    colors = fieldColors,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_biz_signatory_name_input")
+                )
+
+                OutlinedTextField(
+                    value = bizSignatoryDesignation,
+                    onValueChange = { bizSignatoryDesignation = it },
+                    label = { Text("Designation (optional)") },
+                    placeholder = { Text("e.g., Proprietor / Managing Director") },
+                    singleLine = true,
+                    colors = fieldColors,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_biz_signatory_designation_input")
+                )
             }
         }
     }
@@ -606,12 +672,38 @@ fun FirmsSubScreen(
     onBack: () -> Unit,
     onSwitchCompany: (CompanyEntity) -> Unit,
     onCreateAdditionalCompany: (String, String) -> Unit,
-    onRestoreNewBusinessFromBackup: (Uri, String, Long) -> Unit = { _, _, _ -> }
+    onRestoreNewBusinessFromBackup: (Uri, String, Long) -> Unit = { _, _, _ -> },
+    onEditFirm: (CompanyEntity) -> Unit = {},
+    firmManagementProps: FirmManagementProps = FirmManagementProps()
 ) {
     val context = LocalContext.current
     val snackbar = rememberVanijyaSnackbarController()
     val fieldColors = vanijyaTextFieldColors()
     var showAddBusinessDialog by rememberSaveable { mutableStateOf(false) }
+    var showRecentlyDeleted by rememberSaveable { mutableStateOf(false) }
+    var deleteCandidateEmpty by remember { mutableStateOf<CompanyEntity?>(null) }
+    var deleteCandidateWithData by remember { mutableStateOf<Pair<CompanyEntity, com.example.core.database.FirmDataSummary>?>(null) }
+    val isOwner = firmManagementProps.activeRole == com.example.core.model.AppRole.OWNER
+
+    if (showRecentlyDeleted) {
+        FirmsRecentlyDeletedView(
+            recentlyDeletedCompanies = firmManagementProps.recentlyDeletedCompanies,
+            firmActivityLogs = firmManagementProps.firmActivityLogs,
+            isOwner = isOwner,
+            onBack = { showRecentlyDeleted = false },
+            onRestoreFirm = { firm ->
+                firmManagementProps.onRestoreFirm(firm.id) { ok, msg ->
+                    snackbar.show(msg, if (ok) VanijyaSnackbarType.SUCCESS else VanijyaSnackbarType.ERROR)
+                }
+            },
+            onPermanentlyDeleteFirm = { firm ->
+                firmManagementProps.onPermanentlyDeleteFirm(firm.id) { ok, msg ->
+                    snackbar.show(msg, if (ok) VanijyaSnackbarType.INFO else VanijyaSnackbarType.ERROR)
+                }
+            }
+        )
+        return
+    }
 
     val restoreFirmPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -654,10 +746,11 @@ fun FirmsSubScreen(
             SettingsGroupCard(sectionTitle = "Your Businesses") {
                 companies.forEachIndexed { idx, company ->
                     val isSelected = company.id == activeCompany?.id
+                    var menuExpanded by remember(company.id) { mutableStateOf(false) }
                     val subtitle = buildString {
                         append(company.stateName)
                         append(" • ")
-                        append(company.gstMode)
+                        append(com.example.core.designsystem.friendlyGstModeLabel(company.gstMode))
                         if (company.gstin.isNotBlank()) {
                             append(" • ")
                             append(company.gstin)
@@ -668,21 +761,100 @@ fun FirmsSubScreen(
                         summary = subtitle,
                         showChevron = false,
                         trailingContent = {
-                            if (isSelected) {
-                                StatusChip(status = "Active")
-                            } else {
-                                Text(
-                                    text = "Switch",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.primary
-                                )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (isSelected) {
+                                    StatusChip(status = "Active")
+                                }
+                                Box {
+                                    IconButton(
+                                        onClick = { menuExpanded = true },
+                                        modifier = Modifier.testTag("firm_menu_${company.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.MoreVert,
+                                            contentDescription = "Firm actions for ${company.businessName}",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    androidx.compose.material3.DropdownMenu(
+                                        expanded = menuExpanded,
+                                        onDismissRequest = { menuExpanded = false }
+                                    ) {
+                                        androidx.compose.material3.DropdownMenuItem(
+                                            text = { Text("Edit") },
+                                            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                                            onClick = {
+                                                menuExpanded = false
+                                                onEditFirm(company)
+                                            },
+                                            modifier = Modifier.testTag("firm_menu_edit_${company.id}")
+                                        )
+                                        if (!isSelected) {
+                                            androidx.compose.material3.DropdownMenuItem(
+                                                text = { Text("Switch to this firm") },
+                                                leadingIcon = { Icon(Icons.Default.Business, contentDescription = null) },
+                                                onClick = {
+                                                    menuExpanded = false
+                                                    onSwitchCompany(company)
+                                                    snackbar.show("Switched to ${company.businessName}", VanijyaSnackbarType.SUCCESS)
+                                                },
+                                                modifier = Modifier.testTag("firm_menu_switch_${company.id}")
+                                            )
+                                        }
+                                        if (isOwner) {
+                                            androidx.compose.material3.DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        text = "Delete firm",
+                                                        color = com.example.ui.theme.CoralError,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.Default.DeleteForever,
+                                                        contentDescription = null,
+                                                        tint = com.example.ui.theme.CoralError
+                                                    )
+                                                },
+                                                onClick = {
+                                                    menuExpanded = false
+                                                    val guard = com.example.core.database.FirmDeleteEngine.checkCanDeleteFirm(
+                                                        targetCompanyId = company.id,
+                                                        activeCompanyId = activeCompany?.id.orEmpty(),
+                                                        activeCompanies = companies,
+                                                        actorRole = firmManagementProps.activeRole
+                                                    )
+                                                    when (guard) {
+                                                        is com.example.core.database.FirmDeleteGuardResult.Blocked -> {
+                                                            snackbar.show(guard.reason, VanijyaSnackbarType.INFO)
+                                                        }
+                                                        com.example.core.database.FirmDeleteGuardResult.Allowed -> {
+                                                            firmManagementProps.onInspectFirmData(company.id) { summary ->
+                                                                if (summary.isEmpty) {
+                                                                    deleteCandidateEmpty = company
+                                                                } else {
+                                                                    deleteCandidateWithData = company to summary
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                modifier = Modifier.testTag("firm_menu_delete_${company.id}")
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         },
                         testTag = "settings_firm_row_${company.id}",
                         onClick = {
                             if (!isSelected) {
                                 onSwitchCompany(company)
-                                snackbar.show("Saved", VanijyaSnackbarType.SUCCESS)
+                                snackbar.show("Switched to ${company.businessName}", VanijyaSnackbarType.SUCCESS)
                             }
                         }
                     )
@@ -692,6 +864,28 @@ fun FirmsSubScreen(
                 }
             }
         }
+
+        // Recently deleted (30-day recovery & permanent delete) + Firm activity log
+        item {
+            SettingsGroupCard(sectionTitle = "Recovery & Activity") {
+                val delCount = firmManagementProps.recentlyDeletedCompanies.size
+                SettingsRow(
+                    title = "Recently deleted",
+                    summary = if (delCount == 0) {
+                        "Deleted firms stay recoverable for 30 days"
+                    } else {
+                        "$delCount firm${if (delCount == 1) "" else "s"} recoverable • Tap to restore or erase"
+                    },
+                    icon = Icons.Default.RestoreFromTrash,
+                    trailingContent = if (delCount > 0) {
+                        { StatusChip(text = "$delCount", color = com.example.ui.theme.CoralError) }
+                    } else null,
+                    testTag = "firms_recently_deleted_row",
+                    onClick = { showRecentlyDeleted = true }
+                )
+            }
+        }
+
         item {
             SettingsGroupCard(
                 sectionTitle = "Restore Firm from Backup",
@@ -713,6 +907,40 @@ fun FirmsSubScreen(
                 )
             }
         }
+    }
+
+    // Empty firm fast-delete confirmation sheet
+    deleteCandidateEmpty?.let { emptyFirm ->
+        FirmDeleteEmptySheet(
+            company = emptyFirm,
+            onDismiss = { deleteCandidateEmpty = null },
+            onConfirmDelete = {
+                deleteCandidateEmpty = null
+                firmManagementProps.onSoftDeleteFirm(emptyFirm.id) { ok, msg ->
+                    snackbar.show(msg, if (ok) VanijyaSnackbarType.SUCCESS else VanijyaSnackbarType.ERROR)
+                }
+            }
+        )
+    }
+
+    // Firm with data caution flow sheet
+    deleteCandidateWithData?.let { (firm, summary) ->
+        FirmDeleteCautionSheet(
+            company = firm,
+            summary = summary,
+            hasPinLock = firmManagementProps.hasPinLock,
+            biometricEnabled = firmManagementProps.biometricEnabled,
+            onBackupSingleFirm = firmManagementProps.onBackupSingleFirm,
+            onVerifyPin = firmManagementProps.onVerifyPin,
+            onBiometricVerify = firmManagementProps.onBiometricVerify,
+            onDismiss = { deleteCandidateWithData = null },
+            onConfirmDelete = {
+                deleteCandidateWithData = null
+                firmManagementProps.onSoftDeleteFirm(firm.id) { ok, msg ->
+                    snackbar.show(msg, if (ok) VanijyaSnackbarType.SUCCESS else VanijyaSnackbarType.ERROR)
+                }
+            }
+        )
     }
 
     if (showAddBusinessDialog) {
@@ -1427,21 +1655,30 @@ fun PayrollSettingsSubScreen(
 @Composable
 fun AppLockSubScreen(
     prefs: AppPreferencesState,
+    hasStoredPin: Boolean = true,
     showBackButton: Boolean,
     listState: LazyListState,
     highlightedKey: String?,
     onBack: () -> Unit,
+    onVerifyPin: (String, (Boolean) -> Unit) -> Unit = { _, cb -> cb(true) },
+    onSetAppLockEnabled: (Boolean) -> Unit = {},
+    onCreatePinAndEnableAppLock: (String, Boolean, (Boolean, String) -> Unit) -> Unit = { _, _, cb -> cb(true, "App lock turned on") },
     onChangePin: (String, String, (Boolean, String) -> Unit) -> Unit,
     onUpdateBiometricEnabled: (Boolean) -> Unit,
     onUpdateAutoLock: (AutoLockTimeout) -> Unit
 ) {
+    val context = LocalContext.current
     val snackbar = rememberVanijyaSnackbarController()
     val fieldColors = vanijyaTextFieldColors()
     var showChangePinDialog by rememberSaveable { mutableStateOf(false) }
+    var showVerifyToDisableSheet by rememberSaveable { mutableStateOf(false) }
+    var showDisableWarningSheet by rememberSaveable { mutableStateOf(false) }
+    var showCreatePinSheet by rememberSaveable { mutableStateOf(false) }
+    var showReusePinSheet by rememberSaveable { mutableStateOf(false) }
 
     SettingsSubScreenScaffold(
         title = "App lock",
-        subtitle = "Auto-lock: ${prefs.autoLockTimeout.label}",
+        subtitle = if (prefs.appLockEnabled) "On • Auto-lock: ${prefs.autoLockTimeout.label}" else "Off",
         showBackButton = showBackButton,
         onBack = onBack,
         listState = listState,
@@ -1449,12 +1686,65 @@ fun AppLockSubScreen(
         screenTestTag = "settings_sub_app_lock"
     ) {
         item {
-            SettingsGroupCard(sectionTitle = "Vault Unlock") {
+            SettingsGroupCard(sectionTitle = "App Lock") {
+                SettingsSwitchRow(
+                    title = "App lock",
+                    helperText = "Ask for fingerprint or PIN when opening Vanijya",
+                    icon = Icons.Default.Lock,
+                    checked = prefs.appLockEnabled,
+                    highlighted = highlightedKey == "app_lock_switch",
+                    testTag = "settings_app_lock_switch",
+                    onCheckedChange = { targetEnabled ->
+                        if (!targetEnabled) {
+                            if (hasStoredPin) {
+                                val activity = context as? FragmentActivity
+                                if (activity != null && prefs.biometricEnabled) {
+                                    BiometricAuthHelper.promptBiometric(
+                                        activity = activity,
+                                        title = "Turn off App lock",
+                                        subtitle = "Verify your identity before turning off App lock",
+                                        onSuccess = { showDisableWarningSheet = true },
+                                        onUsePinFallback = { showVerifyToDisableSheet = true }
+                                    )
+                                } else {
+                                    showVerifyToDisableSheet = true
+                                }
+                            } else {
+                                showDisableWarningSheet = true
+                            }
+                        } else {
+                            if (hasStoredPin) {
+                                showReusePinSheet = true
+                            } else {
+                                showCreatePinSheet = true
+                            }
+                        }
+                    }
+                )
+            }
+        }
+
+        if (!prefs.appLockEnabled) {
+            item {
+                Text(
+                    text = "Turn on App lock to change these",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .padding(horizontal = 6.dp)
+                        .testTag("app_lock_disabled_note")
+                )
+            }
+        }
+
+        item {
+            SettingsGroupCard(sectionTitle = "Unlock Options") {
                 SettingsRow(
                     title = stringResource(R.string.settings_change_pin),
-                    summary = "Update your 6-digit offline vault PIN",
+                    summary = "Update your 6-digit offline PIN",
                     icon = Icons.Default.LockReset,
                     highlighted = highlightedKey == "app_lock_pin",
+                    enabled = prefs.appLockEnabled,
                     testTag = "settings_change_pin_btn",
                     onClick = { showChangePinDialog = true }
                 )
@@ -1465,6 +1755,7 @@ fun AppLockSubScreen(
                     options = AutoLockTimeout.entries.map { it to it.label },
                     selectedValue = prefs.autoLockTimeout,
                     icon = Icons.Default.Timer,
+                    enabled = prefs.appLockEnabled,
                     testTag = "settings_autolock_dropdown",
                     onSelect = { timeout ->
                         onUpdateAutoLock(timeout)
@@ -1477,6 +1768,7 @@ fun AppLockSubScreen(
                     helperText = "Hardware fingerprint sensor with 6-digit PIN fallback",
                     icon = Icons.Default.Fingerprint,
                     checked = prefs.biometricEnabled,
+                    enabled = prefs.appLockEnabled,
                     testTag = "settings_biometric_switch",
                     onCheckedChange = { enabled ->
                         onUpdateBiometricEnabled(enabled)
@@ -1484,6 +1776,220 @@ fun AppLockSubScreen(
                     }
                 )
             }
+        }
+    }
+
+    // Sheet 1: Verify existing PIN before turning App lock OFF
+    if (showVerifyToDisableSheet) {
+        var pinInput by remember { mutableStateOf("") }
+        var pinError by remember { mutableStateOf<String?>(null) }
+        GlassSheet(
+            onDismissRequest = { showVerifyToDisableSheet = false },
+            modifier = Modifier.testTag("app_lock_verify_pin_sheet"),
+            title = "Confirm your current PIN",
+            subtitle = "Enter your 6-digit PIN to turn off App lock",
+            bottomBar = {
+                SheetBottomActionBar(
+                    primaryLabel = "Continue",
+                    primaryEnabled = pinInput.length == 6,
+                    primaryTestTag = "app_lock_verify_pin_confirm_btn",
+                    onPrimaryClick = {
+                        onVerifyPin(pinInput) { ok ->
+                            if (ok) {
+                                pinError = null
+                                showVerifyToDisableSheet = false
+                                showDisableWarningSheet = true
+                            } else {
+                                pinError = "Incorrect PIN. Try again."
+                            }
+                        }
+                    },
+                    secondaryLabel = "Cancel",
+                    secondaryTestTag = "app_lock_verify_pin_cancel_btn",
+                    onSecondaryClick = { showVerifyToDisableSheet = false }
+                )
+            }
+        ) {
+            OutlinedTextField(
+                value = pinInput,
+                onValueChange = {
+                    pinInput = it.filter(Char::isDigit).take(6)
+                    pinError = null
+                },
+                label = { Text("Current 6-digit PIN") },
+                singleLine = true,
+                isError = !pinError.isNullOrBlank(),
+                supportingText = pinError?.let { err -> { Text(err, color = CoralError) } },
+                colors = fieldColors,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("app_lock_verify_pin_input")
+            )
+        }
+    }
+
+    // Sheet 2: Warning before turning App lock OFF (keeps existing encrypted PIN stored for reuse)
+    if (showDisableWarningSheet) {
+        GlassSheet(
+            onDismissRequest = { showDisableWarningSheet = false },
+            modifier = Modifier.testTag("app_lock_turn_off_warning_sheet"),
+            title = "Turn off App lock?",
+            subtitle = "Your saved PIN stays stored so you can turn App lock back on anytime",
+            bottomBar = {
+                SheetBottomActionBar(
+                    primaryLabel = "Turn off",
+                    primaryTestTag = "app_lock_turn_off_confirm_btn",
+                    onPrimaryClick = {
+                        showDisableWarningSheet = false
+                        onSetAppLockEnabled(false)
+                        snackbar.show("App lock turned off", VanijyaSnackbarType.INFO)
+                    },
+                    secondaryLabel = "Cancel",
+                    secondaryTestTag = "app_lock_turn_off_cancel_btn",
+                    onSecondaryClick = { showDisableWarningSheet = false }
+                )
+            }
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Warning,
+                    contentDescription = "Warning",
+                    tint = CoralError
+                )
+                Text(
+                    text = "Anyone who opens this phone can open your business data",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+    }
+
+    // Sheet 3: Turn ON when no PIN exists yet -> Create 6-digit PIN + optional fingerprint
+    if (showCreatePinSheet) {
+        var newPin by remember { mutableStateOf("") }
+        var confirmPin by remember { mutableStateOf("") }
+        var enableBio by rememberSaveable { mutableStateOf(true) }
+        var errorMsg by remember { mutableStateOf<String?>(null) }
+        GlassSheet(
+            onDismissRequest = { showCreatePinSheet = false },
+            modifier = Modifier.testTag("app_lock_create_pin_sheet"),
+            title = "Set up App lock",
+            subtitle = "Create a 6-digit PIN to protect your business data",
+            bottomBar = {
+                SheetBottomActionBar(
+                    primaryLabel = "Turn on App lock",
+                    primaryEnabled = newPin.length == 6 && confirmPin.length == 6,
+                    primaryTestTag = "app_lock_create_pin_confirm_btn",
+                    onPrimaryClick = {
+                        if (newPin != confirmPin) {
+                            errorMsg = "PINs do not match"
+                        } else {
+                            onCreatePinAndEnableAppLock(newPin, enableBio) { ok, msg ->
+                                if (ok) {
+                                    showCreatePinSheet = false
+                                    snackbar.show(msg, VanijyaSnackbarType.SUCCESS)
+                                } else {
+                                    errorMsg = msg
+                                }
+                            }
+                        }
+                    },
+                    secondaryLabel = "Cancel",
+                    secondaryTestTag = "app_lock_create_pin_cancel_btn",
+                    onSecondaryClick = { showCreatePinSheet = false }
+                )
+            }
+        ) {
+            OutlinedTextField(
+                value = newPin,
+                onValueChange = { newPin = it.filter(Char::isDigit).take(6); errorMsg = null },
+                label = { Text("New 6-digit PIN") },
+                singleLine = true,
+                colors = fieldColors,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("app_lock_create_pin_input")
+            )
+            OutlinedTextField(
+                value = confirmPin,
+                onValueChange = { confirmPin = it.filter(Char::isDigit).take(6); errorMsg = null },
+                label = { Text("Confirm 6-digit PIN") },
+                singleLine = true,
+                isError = !errorMsg.isNullOrBlank(),
+                supportingText = errorMsg?.let { err -> { Text(err, color = CoralError) } },
+                colors = fieldColors,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("app_lock_create_pin_confirm_input")
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { enableBio = !enableBio }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Also allow fingerprint unlock",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Falls back to your 6-digit PIN anytime",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = enableBio,
+                    onCheckedChange = { enableBio = it },
+                    colors = vanijyaSwitchColors(),
+                    modifier = Modifier.testTag("app_lock_create_pin_biometric_switch")
+                )
+            }
+        }
+    }
+
+    // Sheet 4: Turn ON when a saved encrypted PIN already exists -> Reuse existing PIN
+    if (showReusePinSheet) {
+        GlassSheet(
+            onDismissRequest = { showReusePinSheet = false },
+            modifier = Modifier.testTag("app_lock_reenable_sheet"),
+            title = "Turn on App lock?",
+            subtitle = "Your previously saved 6-digit PIN will be reused",
+            bottomBar = {
+                SheetBottomActionBar(
+                    primaryLabel = "Turn on App lock",
+                    primaryTestTag = "app_lock_reenable_confirm_btn",
+                    onPrimaryClick = {
+                        showReusePinSheet = false
+                        onSetAppLockEnabled(true)
+                        snackbar.show("App lock turned on", VanijyaSnackbarType.SUCCESS)
+                    },
+                    secondaryLabel = "Cancel",
+                    secondaryTestTag = "app_lock_reenable_cancel_btn",
+                    onSecondaryClick = { showReusePinSheet = false }
+                )
+            }
+        ) {
+            Text(
+                text = "Vanijya will ask for your existing 6-digit PIN or fingerprint when opening the app. You can change your PIN afterwards anytime.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
         }
     }
 
@@ -1599,7 +2105,7 @@ fun PrivacySubScreen(
                 )
                 SettingsRowDivider()
                 SettingsSwitchRow(
-                    title = "Block screenshots (FLAG_SECURE)",
+                    title = "Block screenshots",
                     helperText = "Prevents screenshots, screen recording & recents thumbnail preview",
                     icon = Icons.Default.Security,
                     checked = prefs.blockScreenshots,
@@ -1612,9 +2118,14 @@ fun PrivacySubScreen(
                 SettingsRowDivider()
                 SettingsSwitchRow(
                     title = "Hide widgets on lock",
-                    helperText = "Replaces today's sales and cash figures on home-screen widgets with \"Locked\" whenever the app is locked",
+                    helperText = if (prefs.appLockEnabled) {
+                        "Replaces today's sales and cash figures on home-screen widgets with \"Locked\" whenever the app is locked"
+                    } else {
+                        "Turn on App lock to change these"
+                    },
                     icon = Icons.Default.Shield,
                     checked = prefs.hideWidgetsOnLock,
+                    enabled = prefs.appLockEnabled,
                     highlighted = highlightedKey == "privacy_hide_widgets_on_lock",
                     testTag = "settings_toggle_hide_widgets_on_lock",
                     onCheckedChange = { enabled ->
@@ -1898,7 +2409,7 @@ fun ResetAppSubScreen(
 
     SettingsSubScreenScaffold(
         title = "Reset app",
-        subtitle = "Permanent local vault wipe",
+        subtitle = "Permanent local data wipe",
         showBackButton = showBackButton,
         onBack = onBack,
         listState = listState,
@@ -1970,45 +2481,77 @@ fun ResetAppSubScreen(
     }
 
     if (showResetConfirmDialog) {
-        AlertDialog(
+        var typedText by remember { mutableStateOf("") }
+        val typedMatches = typedText.trim().equals("RESET", ignoreCase = true)
+        GlassSheet(
             onDismissRequest = { showResetConfirmDialog = false },
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            title = { Text("Confirm Factory Reset?", color = MaterialTheme.colorScheme.onSurface) },
-            text = {
-                Text(
-                    text = "This will permanently wipe all local companies, users, settings, and ledgers on this device. You will be prompted to verify your PIN or Biometric.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showResetConfirmDialog = false
-                        val activity = context as? FragmentActivity
-                        if (activity != null && prefs.biometricEnabled) {
-                            BiometricAuthHelper.promptBiometric(
-                                activity = activity,
-                                title = "Confirm Vault Reset",
-                                subtitle = "Authenticate to wipe local database",
-                                onSuccess = onBiometricResetApp,
-                                onUsePinFallback = { showResetPinDialog = true }
-                            )
-                        } else {
-                            showResetPinDialog = true
-                        }
-                    }
-                ) {
-                    Text("Proceed to Verify", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showResetConfirmDialog = false }) {
-                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            modifier = Modifier.testTag("reset_app_confirm_sheet"),
+            title = if (prefs.appLockEnabled) "Confirm Factory Reset?" else "Type RESET to wipe app",
+            subtitle = "This permanently removes all local data on this device",
+            bottomBar = {
+                if (!prefs.appLockEnabled) {
+                    SheetBottomActionBar(
+                        primaryLabel = "Wipe & Reset",
+                        primaryEnabled = typedMatches,
+                        primaryTestTag = "reset_app_typed_confirm_btn",
+                        onPrimaryClick = {
+                            showResetConfirmDialog = false
+                            onBiometricResetApp()
+                        },
+                        secondaryLabel = "Cancel",
+                        secondaryTestTag = "reset_app_confirm_cancel_btn",
+                        onSecondaryClick = { showResetConfirmDialog = false }
+                    )
+                } else {
+                    SheetBottomActionBar(
+                        primaryLabel = "Proceed to Verify",
+                        primaryTestTag = "reset_confirm_proceed_btn",
+                        onPrimaryClick = {
+                            showResetConfirmDialog = false
+                            val activity = context as? FragmentActivity
+                            if (activity != null && prefs.biometricEnabled) {
+                                BiometricAuthHelper.promptBiometric(
+                                    activity = activity,
+                                    title = "Confirm Reset",
+                                    subtitle = "Authenticate to wipe local data",
+                                    onSuccess = onBiometricResetApp,
+                                    onUsePinFallback = { showResetPinDialog = true }
+                                )
+                            } else {
+                                showResetPinDialog = true
+                            }
+                        },
+                        secondaryLabel = "Cancel",
+                        secondaryTestTag = "reset_app_confirm_cancel_btn",
+                        onSecondaryClick = { showResetConfirmDialog = false }
+                    )
                 }
             }
-        )
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = if (prefs.appLockEnabled) {
+                        "This will permanently wipe all local companies, users, settings, and ledgers on this device. You will be prompted to verify your PIN or Biometric."
+                    } else {
+                        "App lock is currently off. This will permanently wipe all local companies, users, settings, and ledgers. Type RESET below to confirm:"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (!prefs.appLockEnabled) {
+                    OutlinedTextField(
+                        value = typedText,
+                        onValueChange = { typedText = it },
+                        label = { Text("Type RESET") },
+                        singleLine = true,
+                        colors = fieldColors,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("reset_app_typed_confirm_input")
+                    )
+                }
+            }
+        }
     }
 
     if (showResetPinDialog) {
@@ -2137,14 +2680,14 @@ fun AboutSubScreen(
         item {
             SettingsGroupCard(sectionTitle = "Technical Details") {
                 SettingsRow(
-                    title = "Database encryption",
-                    summary = "SQLCipher 256-bit AES + Android Keystore",
+                    title = "Data protection",
+                    summary = "256-bit on-device encryption",
                     showChevron = false
                 )
                 SettingsRowDivider()
                 SettingsRow(
-                    title = "Network permissions",
-                    summary = "Zero INTERNET permission declared",
+                    title = "Offline guarantee",
+                    summary = "Works completely offline with no internet access",
                     showChevron = false
                 )
             }
