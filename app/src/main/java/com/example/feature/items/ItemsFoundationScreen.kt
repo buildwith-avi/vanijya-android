@@ -268,34 +268,7 @@ fun ItemsFoundationScreen(
     val dateFormatter = remember { SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH) }
     val listState = rememberLazyListState()
 
-    val fallbackItems = remember {
-        val now = System.currentTimeMillis()
-        mutableStateListOf(
-            ItemEntity(
-                id = "item_1", companyId = companyId, itemType = "PRODUCT",
-                name = "Royal Basmati Rice (25 Kg Bag)", itemCode = "SKU-RICE-25",
-                hsnSacCode = "1006", categoryName = "Kirana & Staples", brand = "Royal Harvest",
-                primaryUnit = "BAG", secondaryUnit = "KG", conversionRate = 25,
-                salePricePaise = 2_450_00L, purchasePricePaise = 2_100_00L,
-                wholesalePricePaise = 2_320_00L, mrpPaise = 2_600_00L, taxRateBps = 500,
-                openingStockQty = 40L, currentStockQty = 40L, minStockAlertQty = 10L,
-                warehouseName = "Main Godown", barcode = "8901006000012",
-                createdAt = now, updatedAt = now
-            ),
-            ItemEntity(
-                id = "item_2", companyId = companyId, itemType = "PRODUCT",
-                name = "Cold Pressed Mustard Oil (1L Bottle)", itemCode = "SKU-OIL-1L",
-                hsnSacCode = "1514", categoryName = "Edible Oils", brand = "Kisan Pure",
-                primaryUnit = "PCS", secondaryUnit = "BOX", conversionRate = 12,
-                salePricePaise = 195_00L, purchasePricePaise = 160_00L,
-                wholesalePricePaise = 182_00L, mrpPaise = 210_00L, taxRateBps = 500,
-                openingStockQty = 4L, currentStockQty = 4L, minStockAlertQty = 10L,
-                warehouseName = "Main Godown", barcode = "8901514000029",
-                createdAt = now, updatedAt = now
-            )
-        )
-    }
-    val effectiveItems = if (itemsList.isNotEmpty()) itemsList else fallbackItems
+    val effectiveItems = itemsList
 
     // Ensure bundled HSN/SAC directory is always available even if DB hasn't emitted yet
     val effectiveHsnList = remember(hsnMasterList, companyId) {
@@ -1798,18 +1771,18 @@ fun ItemsFoundationScreen(
         var taxRateBpsDraft by rememberSaveable(existing) { mutableIntStateOf(existing?.taxRateBps ?: 1800) }
         var taxInclusiveDraft by rememberSaveable(existing) { mutableStateOf(existing?.taxInclusive ?: false) }
         var cessBpsDraft by rememberSaveable(existing) { mutableStateOf((existing?.cessBps?.div(100) ?: 0).toString()) }
-        var openingStockDraft by rememberSaveable(existing) { mutableStateOf((existing?.openingStockQty ?: 25L).toString()) }
-        var minStockAlertDraft by rememberSaveable(existing) { mutableStateOf((existing?.minStockAlertQty ?: 5L).toString()) }
-        var rackDraft by rememberSaveable(existing) { mutableStateOf(existing?.rackLocation ?: "Aisle A • Rack 01") }
+        var openingStockDraft by rememberSaveable(existing) { mutableStateOf((existing?.openingStockQty ?: 0L).toString()) }
+        var minStockAlertDraft by rememberSaveable(existing) { mutableStateOf((existing?.minStockAlertQty ?: 0L).toString()) }
+        var rackDraft by rememberSaveable(existing) { mutableStateOf(existing?.rackLocation ?: "") }
         var barcodeDraft by rememberSaveable(existing, scannedBarcodeValue) {
-            mutableStateOf(scannedBarcodeValue.ifBlank { existing?.barcode ?: "8901234567890" })
+            mutableStateOf(scannedBarcodeValue.ifBlank { existing?.barcode ?: "" })
         }
-        var warehouseNameDraft by rememberSaveable(existing) { mutableStateOf(existing?.warehouseName ?: "Main Godown") }
+        var warehouseNameDraft by rememberSaveable(existing) { mutableStateOf(existing?.warehouseName ?: "") }
         var imageUriDraft by rememberSaveable(existing) { mutableStateOf(existing?.imageUri ?: "") }
         var descriptionDraft by rememberSaveable(existing) { mutableStateOf(existing?.description ?: "") }
         var trackBatchDraft by rememberSaveable(existing) { mutableStateOf(existing?.trackBatch ?: false) }
-        var batchNoDraft by rememberSaveable(existing) { mutableStateOf("B-2026-01") }
-        var batchExpiryDaysDraft by rememberSaveable(existing) { mutableStateOf("180") }
+        var batchNoDraft by rememberSaveable(existing) { mutableStateOf("") }
+        var batchExpiryDaysDraft by rememberSaveable(existing) { mutableStateOf("") }
         var trackSerialDraft by rememberSaveable(existing) { mutableStateOf(existing?.trackSerial ?: false) }
         var serialInputDraft by rememberSaveable(existing) { mutableStateOf("") }
         var variantInputDraft by rememberSaveable(existing) { mutableStateOf("") }
@@ -1944,8 +1917,6 @@ fun ItemsFoundationScreen(
                             } else emptyList()
 
                             onSaveItem(newItem, batch, variants, serials, emptyList())
-                            val idx = fallbackItems.indexOfFirst { it.id == newItem.id }
-                            if (idx >= 0) fallbackItems[idx] = newItem else fallbackItems.add(newItem)
                             showFeedback("Saved '${newItem.name}'", VanijyaSnackbarType.SUCCESS)
                             showItemFormSheet = false
                         }

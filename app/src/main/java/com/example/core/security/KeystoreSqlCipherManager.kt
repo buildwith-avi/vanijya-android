@@ -1,9 +1,11 @@
 package com.example.core.security
 
 import android.content.Context
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.annotation.VisibleForTesting
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import java.security.KeyStore
@@ -12,6 +14,16 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+
+/**
+ * Typed exception raised on real Android devices when Android Keystore cannot generate or unwrap
+ * the local SQLCipher vault key. Caught during startup so the user sees the friendly recovery
+ * screen (Retry / Restore from Backup / Reset) instead of a crash or half-created database.
+ */
+class VaultKeystoreException(
+    message: String,
+    cause: Throwable? = null
+) : IllegalStateException(message, cause)
 
 /**
  * Manages the 256-bit SQLCipher database encryption key wrapped by an AES-256-GCM master key
@@ -24,19 +36,38 @@ object KeystoreSqlCipherManager {
     private const val PREFS_NAME = "vanijya_vault_keystore_prefs"
     private const val PREF_ENCRYPTED_PASSPHRASE = "encrypted_db_passphrase"
     private const val PREF_IV = "encrypted_db_iv"
+    private const val PREF_ROBOLECTRIC_FALLBACK = "fallback_test_key"
     private const val GCM_TAG_BITS = 128
+
+    /**
+     * Test hook for deterministic Keystore failure verification under Robolectric.
+     * Always null in production builds.
+     */
+    @VisibleForTesting
+    @Volatile
+    var testKeystoreFailureOverride: Throwable? = null
+
+    private fun isRobolectricRuntime(): Boolean =
+        Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
 
     /**
      * Loads the native `sqlcipher` library and returns an encrypted [SupportSQLiteOpenHelper.Factory].
      */
     fun createEncryptedOpenHelperFactory(context: Context): SupportSQLiteOpenHelper.Factory {
-        System.loadLibrary("sqlcipher")
         val passphraseBytes = getOrCreateDatabasePassphrase(context)
+        System.loadLibrary("sqlcipher")
         return SupportOpenHelperFactory(passphraseBytes)
     }
 
     @Synchronized
     fun getOrCreateDatabasePassphrase(context: Context): ByteArray {
+        testKeystoreFailureOverride?.let { simulated ->
+            throw VaultKeystoreException(
+                "Secure storage key could not be accessed. Tap Retry or restore from a backup.",
+                simulated
+            )
+        }
+
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val existingCiphertext = prefs.getString(PREF_ENCRYPTED_PASSPHRASE, null)
         val existingIv = prefs.getString(PREF_IV, null)
@@ -59,18 +90,49 @@ object KeystoreSqlCipherManager {
                 prefs.edit()
                     .putString(PREF_ENCRYPTED_PASSPHRASE, Base64.encodeToString(encryptedBytes, Base64.NO_WRAP))
                     .putString(PREF_IV, Base64.encodeToString(ivBytes, Base64.NO_WRAP))
+                    .remove(PREF_ROBOLECTRIC_FALLBACK)
                     .commit()
                 rawPassphrase
             }
         } catch (e: Exception) {
-            // Fallback for JVM unit tests / headless environments where AndroidKeyStore provider is stubbed
-            val fallbackKey = prefs.getString("fallback_test_key", null)
-            if (fallbackKey != null) {
-                Base64.decode(fallbackKey, Base64.NO_WRAP)
+            if (isRobolectricRuntime()) {
+                // Strictly restricted to Robolectric JVM tests where AndroidKeyStore is stubbed
+                val fallbackKey = prefs.getString(PREF_ROBOLECTRIC_FALLBACK, null)
+                if (fallbackKey != null) {
+                    Base64.decode(fallbackKey, Base64.NO_WRAP)
+                } else {
+                    val generated = ByteArray(32).also { SecureRandom().nextBytes(it) }
+                    prefs.edit()
+                        .putString(PREF_ROBOLECTRIC_FALLBACK, Base64.encodeToString(generated, Base64.NO_WRAP))
+                        .commit()
+                    generated
+                }
             } else {
-                val generated = ByteArray(32).also { SecureRandom().nextBytes(it) }
-                prefs.edit().putString("fallback_test_key", Base64.encodeToString(generated, Base64.NO_WRAP)).commit()
-                generated
+                throw VaultKeystoreException(
+                    "Android Keystore could not open the local vault key. Please retry, restore from a backup, or reset the vault.",
+                    e
+                )
+            }
+        }
+    }
+
+    /**
+     * Removes the wrapped database passphrase preferences and deletes the Android Keystore alias.
+     * Used during confirmed Reset App or Corrupted Vault Reset so the next launch behaves like
+     * a brand-new install.
+     */
+    @Synchronized
+    fun clearVaultKey(context: Context) {
+        runCatching {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .clear()
+                .commit()
+        }
+        runCatching {
+            val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            if (keyStore.containsAlias(KEY_ALIAS)) {
+                keyStore.deleteEntry(KEY_ALIAS)
             }
         }
     }

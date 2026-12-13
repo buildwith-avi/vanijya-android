@@ -861,14 +861,14 @@ fun InvoiceAccentColorPickerSheet(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = businessName.ifBlank { "Shree Ganesh Traders" },
+                            text = businessName.ifBlank { "Your business" },
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             color = PdfPaperInk,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "GSTIN 27AABCS1429B1Z5 • ${selectedTemplate.displayName}",
+                            text = selectedTemplate.displayName,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             color = PdfPaperMutedInk,
                             maxLines = 1,

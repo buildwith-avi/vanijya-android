@@ -22,10 +22,10 @@ data class CompanyEntity(
     @ColumnInfo(name = "email") val email: String = "",
     @ColumnInfo(name = "gstin") val gstin: String = "",
     @ColumnInfo(name = "pan") val pan: String = "",
-    @ColumnInfo(name = "state_code") val stateCode: String = "27",
-    @ColumnInfo(name = "state_name") val stateName: String = "Maharashtra",
-    @ColumnInfo(name = "business_type") val businessType: String = "Retail & Wholesale",
-    @ColumnInfo(name = "gst_mode") val gstMode: String = "REGULAR_GST", // REGULAR_GST, COMPOSITION, NON_GST
+    @ColumnInfo(name = "state_code") val stateCode: String = "",
+    @ColumnInfo(name = "state_name") val stateName: String = "",
+    @ColumnInfo(name = "business_type") val businessType: String = "",
+    @ColumnInfo(name = "gst_mode") val gstMode: String = "", // REGULAR_GST, COMPOSITION, NON_GST
     @ColumnInfo(name = "fy_start_month") val fyStartMonth: Int = 4, // April
     @ColumnInfo(name = "signature_uri") val signatureUri: String = "",
     @ColumnInfo(name = "signatory_name") val signatoryName: String = "",

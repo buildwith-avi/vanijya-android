@@ -79,7 +79,7 @@ enum class SettingsDestination(val routeId: String, val title: String, val paren
     CLOSE_FINANCIAL_YEAR("settings_close_financial_year", "Close financial year"),
     ACCOUNT_HEAD_MAPPINGS("settings_account_head_mappings", "Account head mappings"),
     BACKUP_RESTORE("settings_backup_restore", "Backup and Restore"),
-    DATA_INTEGRITY("settings_data_integrity", "Data integrity and sample data"),
+    DATA_INTEGRITY("settings_data_integrity", "Data integrity and repair"),
     RESET_APP("settings_reset_app", "Reset app"),
     HELP_CENTRE("settings_help_centre", "Offline help centre"),
     DIAGNOSTICS("settings_diagnostics", "Diagnostics"),
@@ -448,9 +448,9 @@ object SettingsSearchCatalog {
         ),
         SettingsSearchEntry(
             id = "search_data_integrity",
-            title = "Data integrity, repair & sample business",
-            breadcrumb = "Data › Data integrity and sample data",
-            keywords = "integrity repair sqlite fts index optimize rebuild sample demo business check mismatch orphan",
+            title = "Data integrity and repair",
+            breadcrumb = "Data › Data integrity and repair",
+            keywords = "integrity repair sqlite fts index optimize rebuild check mismatch orphan",
             icon = Icons.Default.FactCheck,
             destination = SettingsDestination.DATA_INTEGRITY,
             highlightKey = "data_integrity_check"

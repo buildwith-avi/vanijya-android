@@ -61,7 +61,7 @@ object Step7A1GstReportPdfGenerators {
         val rows = docs.map { d ->
             val sign = if (d.docType == SalesDocTypes.CREDIT_NOTE) -1L else 1L
             val dStr = dateFmt.format(Date(d.txnDate))
-            val pos = d.placeOfSupplyStateCode.ifBlank { "27" }
+            val pos = d.placeOfSupplyStateCode.ifBlank { "-" }
             val cls = if (d.docType == SalesDocTypes.CREDIT_NOTE) "CN" else d.classification.ifBlank { "B2CS" }
             totTaxable += sign * d.taxableSubtotalPaise
             totCgst += sign * d.cgstTotalPaise

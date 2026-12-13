@@ -157,8 +157,8 @@ data class GstAdditionalChargeInput(
 )
 
 data class GstDocumentInput(
-    val supplierStateCode: String = "27",
-    val placeOfSupplyStateCode: String = "27",
+    val supplierStateCode: String = "",
+    val placeOfSupplyStateCode: String = "",
     val partyGstin: String = "",
     val isCompositionScheme: Boolean = false,
     val isReverseCharge: Boolean = false,

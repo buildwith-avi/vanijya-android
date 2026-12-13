@@ -315,6 +315,18 @@ object FirmDeleteEngine {
                 if (f.isFile && f.delete()) deletedFiles++ else if (f.isDirectory) f.delete()
             }
         }
+        runCatching {
+            val draftPrefs = context.getSharedPreferences("vanijya_process_drafts_v1", Context.MODE_PRIVATE)
+            val editor = draftPrefs.edit()
+            var removedDraft = false
+            draftPrefs.all.keys.forEach { key ->
+                if (key.contains(companyId)) {
+                    editor.remove(key)
+                    removedDraft = true
+                }
+            }
+            if (removedDraft) editor.commit()
+        }
         return Result.success(deletedFiles)
     }
 

@@ -73,9 +73,9 @@ object Step7A2GstExportEngine {
         schemaConfig: EinvoiceSchemaConfig = EinvoiceSchemaConfig(version = setting.einvoiceSchemaVersion)
     ): JSONObject {
         val supGstin = setting.gstin.ifBlank { company?.gstin.orEmpty() }.trim().uppercase()
-        val supState = setting.stateCode.ifBlank { company?.stateCode.orEmpty() }.ifBlank { "27" }.padStart(2, '0')
+        val supState = setting.stateCode.ifBlank { company?.stateCode.orEmpty() }.let { if (it.isNotBlank()) it.padStart(2, '0') else "" }
         val buyerGstin = txn.partyGstin.trim().uppercase().ifBlank { "URP" }
-        val pos = txn.placeOfSupplyStateCode.ifBlank { supState }.padStart(2, '0')
+        val pos = txn.placeOfSupplyStateCode.ifBlank { supState }.let { if (it.isNotBlank()) it.padStart(2, '0') else "" }
         val isExport = txn.supplyType.contains("EXPORT", ignoreCase = true)
         val supTyp = when {
             txn.supplyType.equals("EXPORT_WITH_TAX", true) -> "EXPWP"
@@ -255,7 +255,7 @@ object Step7A2GstExportEngine {
         schemaConfig: EwaySchemaConfig = EwaySchemaConfig(version = setting.ewaySchemaVersion)
     ): GstJsonExportResult {
         val supGstin = setting.gstin.ifBlank { company?.gstin.orEmpty() }.trim().uppercase()
-        val supState = setting.stateCode.ifBlank { "27" }.toIntOrNull() ?: 27
+        val supState = setting.stateCode.ifBlank { company?.stateCode.orEmpty() }.toIntOrNull() ?: 0
         val supplierAddress = company?.address.orEmpty()
 
         val billList = JSONArray()

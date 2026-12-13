@@ -61,7 +61,7 @@ Use this end-to-end checklist before publishing any production release to Google
 - [ ] **PIN Rate Limiting**: Enter 4 wrong PINs, kill and relaunch the app, confirm cooldown timer persists across restart and biometric unlock still works.
 - [ ] **Screenshot Blocking**: Enable `"Block screenshots"` (or lock the app) and verify OS blocks screenshots and blurs/blacks out Android Recents preview.
 - [ ] **RBAC**: Switch user from Avatar Menu to `Salesperson` and `Viewer`; verify purchase cost/profit, Settings, Backup, and restricted deletes are hidden/blocked and audit log records the active user.
-- [ ] **Diagnostics**: Open `Settings > About > Diagnostics`, confirm DB version (`v18`), `quick_check: OK`, masked/sanitized logs, and one-tap Copy Diagnostics without PII.
+- [ ] **Diagnostics**: Open `Settings > About > Diagnostics`, confirm DB version (`v19`), `quick_check: OK`, masked/sanitized logs, and one-tap Copy Diagnostics without PII.
 
 ---
 
@@ -72,3 +72,35 @@ Use this end-to-end checklist before publishing any production release to Google
 - [ ] **Themes & Font Scaling**: Inspect Dashboard, Billing, Invoice Builder, Parties, Stock, Staff, Settings, and PDF Preview in **Light**, **Dark**, and **AMOLED** themes at **1.0×** and **1.3×** system font scale.
 - [ ] **Navigation & Layouts**: Verify 3-button navigation AND gesture navigation (zero overlap on `BottomActionBar` or floating tab bar), `360dp` narrow phone, landscape orientation, and tablet two-pane / `NavigationRail` layout.
 - [ ] **Hardware Edge Cases**: Test with TalkBack enabled, low-storage warning (`< 100 MB` free), low battery during backup, and mid-operation backgrounding/process death.
+
+---
+
+## 8. "Fresh Install" Release-APK Manual Verification Script (Pre-Ship Gate)
+
+Run this exact script on a physical Android phone (preferably mid/low-RAM) before publishing every release build (`com.aistudio.vanijya.kxpqzm`):
+
+1. **Clean Uninstall & Airplane Mode**: Uninstall any previous Vanijya build (clear all storage/data). Turn **Airplane Mode ON** (Wi-Fi OFF, Mobile Data OFF).
+2. **Install Release APK/AAB**: Sideload the signed release APK/AAB. Verify Android App Info > Permissions shows **zero** `INTERNET`, network, storage, or location permissions.
+3. **Single-Tap First Launch**: Tap the Vanijya launcher icon **once** from the home screen.
+   - Verify the splash screen transitions cleanly (no white flash in system Dark Mode, no ANR, no crash, no double-tap required) directly to the **Welcome** screen (`Set up new business` + `Restore from backup`).
+4. **Verify Zero Pre-Filled Data During Setup**: Tap `Set up new business`.
+   - Confirm Business Name, GSTIN, PAN, Mobile, Email, Address, UPI ID, and Bank fields all start **completely blank** (no `"Shree Ganesh"`, `"A.K. Enterprises"`, or sample numbers).
+   - Confirm tapping `Continue` with a blank Business Name shows an inline validation error and stays on the step.
+   - Force-kill the app mid-setup (after typing a business name on Step 2), relaunch, and confirm the setup draft resumes cleanly (without storing any PIN).
+5. **Double-Tap-Safe Registration & Direct Dashboard Entry**: Complete setup (try tapping `Finish setup` rapidly twice).
+   - Confirm it creates **exactly 1 firm** and **1 Owner user** (no duplicate firm, no pre-seeded dummy staff roles/PINs), disables the button while saving, and opens the **Dashboard directly without prompting for the PIN you just set**.
+6. **Zero-Data Audit Across All 5 Tabs**:
+   - **Dashboard**: Getting Started checklist card visible (`0 of 4 steps completed`, dismissible); Total Cash `₹0.00`, Total Bank `₹0.00`, RingChart shows **`0%`** (never `55%`), Sales/Purchases/Expenses/Profit all `₹0.00` with zero fake `%` trend arrows, Business Insights shows the getting-started tip card.
+   - **Billing**: `0 documents | ₹0.00`, next number `INV/…/0001`, clean empty state across all 7 segments.
+   - **Parties**: `To Collect ₹0.00`, `To Pay ₹0.00`, clean empty state; Contact picker uses real phone contacts (never fake names).
+   - **Staff**: `0 active`, `0% Here`, all 6 attendance counters `0`, `Mark all present` disabled.
+   - **Stock**: `Stock Value ₹0.00`, `0 Products`, `0 SKUs`, `0 Batches`, bundled HSN/SAC directory intact (`64` codes).
+   - **Reports & PDF**: Generate any report PDF on empty data -> opens cleanly with `"No data for this period."`.
+   - **Settings > Data**: Confirm `"Try With Sample Business"` / sample loaders do NOT exist in release builds.
+7. **Cold Kill & Relaunch**: Swipe Vanijya out of Recents and relaunch.
+   - If App Lock was enabled, confirm Biometric / PIN unlock works and lands on your business Dashboard.
+   - If App Lock was skipped, confirm it lands directly on your business Dashboard.
+8. **Reset App Equals Fresh Install**: Add 1 party + 1 item, then open `Settings > Data > Reset app`.
+   - Confirm `"Back up before resetting"` is offered and typing `RESET` is **always required** (plus PIN/biometric if App Lock is ON).
+   - Confirm after reset Vanijya immediately returns to the **Welcome** screen with zero leftover firms, zero drafts, zero notifications, zero shortcuts, zero widget figures, and a second fresh business setup succeeds cleanly.
+

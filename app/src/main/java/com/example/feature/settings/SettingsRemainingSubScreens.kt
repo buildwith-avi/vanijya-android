@@ -355,15 +355,15 @@ fun BusinessProfileSubScreen(
     val fieldColors = vanijyaTextFieldColors()
     val snackbar = rememberVanijyaSnackbarController()
 
-    val initialName = activeCompany?.businessName ?: "Shree Ganesh Enterprises"
+    val initialName = activeCompany?.businessName ?: ""
     val initialOwner = activeCompany?.ownerName ?: ""
     val initialAddress = activeCompany?.address ?: ""
     val initialPhone = activeCompany?.phone ?: ""
     val initialEmail = activeCompany?.email ?: ""
     val initialGstin = activeCompany?.gstin ?: ""
     val initialPan = activeCompany?.pan ?: ""
-    val initialStateCode = activeCompany?.stateCode ?: "27"
-    val initialStateName = activeCompany?.stateName ?: "Maharashtra"
+    val initialStateCode = activeCompany?.stateCode.orEmpty()
+    val initialStateName = activeCompany?.stateName.orEmpty()
     val initialLogoUri = activeCompany?.logoUri ?: ""
     val initialSigUri = activeCompany?.signatureUri ?: ""
     val initialSignatoryName = activeCompany?.signatoryName ?: ""
@@ -378,12 +378,14 @@ fun BusinessProfileSubScreen(
     var bizPan by remember(activeCompany?.id, initialPan) { mutableStateOf(initialPan) }
     var bizStateCode by remember(activeCompany?.id, initialStateCode) { mutableStateOf(initialStateCode) }
     var bizStateName by remember(activeCompany?.id, initialStateName) { mutableStateOf(initialStateName) }
+    var bizStateError by remember(activeCompany?.id) { mutableStateOf<String?>(null) }
     var bizLogoUri by remember(activeCompany?.id, initialLogoUri) { mutableStateOf(initialLogoUri) }
     var bizSignatureUri by remember(activeCompany?.id, initialSigUri) { mutableStateOf(initialSigUri) }
     var bizSignatoryName by remember(activeCompany?.id, initialSignatoryName) { mutableStateOf(initialSignatoryName) }
     var bizSignatoryDesignation by remember(activeCompany?.id, initialSignatoryDesignation) { mutableStateOf(initialSignatoryDesignation) }
 
     val gstinValidation = remember(bizGstin) { Validators.validateGstin(bizGstin) }
+    val isGstRegisteredFirm = activeCompany?.gstMode in setOf("REGULAR_GST", "COMPOSITION") || bizGstin.isNotBlank()
     val hasUnsaved = bizName != initialName ||
         bizOwnerName != initialOwner ||
         bizAddress != initialAddress ||
@@ -405,26 +407,40 @@ fun BusinessProfileSubScreen(
         onBack = onBack,
         hasUnsavedChanges = hasUnsaved,
         onSave = {
-            if (activeCompany != null && gstinValidation !is Validators.ValidationResult.Invalid) {
-                onSaveBusinessProfile(
-                    activeCompany.copy(
-                        businessName = bizName.trim().ifBlank { activeCompany.businessName },
-                        ownerName = bizOwnerName.trim(),
-                        address = bizAddress.trim(),
-                        phone = bizPhone.trim(),
-                        email = bizEmail.trim(),
-                        gstin = bizGstin.trim().uppercase(),
-                        pan = bizPan.trim().uppercase(),
-                        stateCode = bizStateCode,
-                        stateName = bizStateName,
-                        logoUri = bizLogoUri,
-                        signatureUri = bizSignatureUri,
-                        signatoryName = bizSignatoryName.trim(),
-                        signatoryDesignation = bizSignatoryDesignation.trim()
-                    )
-                )
-                snackbar.show("Saved", VanijyaSnackbarType.SUCCESS)
+            if (activeCompany == null) return@SettingsSubScreenScaffold
+            if (gstinValidation is Validators.ValidationResult.Invalid) {
+                snackbar.show(gstinValidation.reason, VanijyaSnackbarType.ERROR)
+                return@SettingsSubScreenScaffold
             }
+            if (isGstRegisteredFirm && bizStateCode.isBlank()) {
+                bizStateError = "Select your state"
+                snackbar.show("Select your state to save a GST profile", VanijyaSnackbarType.ERROR)
+                return@SettingsSubScreenScaffold
+            }
+            if (isGstRegisteredFirm && Validators.hasGstinStateMismatch(bizGstin, bizStateCode)) {
+                bizStateError = "State does not match GSTIN"
+                snackbar.show("State does not match GSTIN", VanijyaSnackbarType.ERROR)
+                return@SettingsSubScreenScaffold
+            }
+            bizStateError = null
+            onSaveBusinessProfile(
+                activeCompany.copy(
+                    businessName = bizName.trim().ifBlank { activeCompany.businessName },
+                    ownerName = bizOwnerName.trim(),
+                    address = bizAddress.trim(),
+                    phone = bizPhone.trim(),
+                    email = bizEmail.trim(),
+                    gstin = bizGstin.trim().uppercase(),
+                    pan = bizPan.trim().uppercase(),
+                    stateCode = bizStateCode,
+                    stateName = bizStateName,
+                    logoUri = bizLogoUri,
+                    signatureUri = bizSignatureUri,
+                    signatoryName = bizSignatoryName.trim(),
+                    signatoryDesignation = bizSignatoryDesignation.trim()
+                )
+            )
+            snackbar.show("Saved", VanijyaSnackbarType.SUCCESS)
         },
         onCancel = {
             bizName = initialName
@@ -481,12 +497,16 @@ fun BusinessProfileSubScreen(
                         val upper = raw.uppercase().take(15)
                         bizGstin = upper
                         Validators.extractPanFromGstin(upper)?.let { bizPan = it }
-                        Validators.extractStateFromGstin(upper)?.let { st ->
-                            bizStateCode = st.code
-                            bizStateName = st.name
+                        if (upper.length == 15 && Validators.validateGstin(upper) is Validators.ValidationResult.Valid) {
+                            Validators.extractStateFromGstin(upper)?.let { st ->
+                                bizStateCode = st.code
+                                bizStateName = st.name
+                                bizStateError = null
+                            }
                         }
                     },
                     label = { Text("GSTIN (15-character)") },
+                    placeholder = { Text("Enter 15-character GSTIN") },
                     singleLine = true,
                     colors = fieldColors,
                     isError = gstinValidation is Validators.ValidationResult.Invalid,
@@ -508,18 +528,20 @@ fun BusinessProfileSubScreen(
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
-                SettingsDropdownRow(
-                    title = "State / Place of Supply",
-                    currentValueLabel = "$bizStateCode - $bizStateName",
-                    options = Validators.indianStates.map { it.code to "${it.code} - ${it.name}" },
-                    selectedValue = bizStateCode,
-                    testTag = "settings_biz_state_dropdown",
-                    onSelect = { code ->
-                        Validators.indianStates.firstOrNull { it.code == code }?.let { st ->
-                            bizStateCode = st.code
-                            bizStateName = st.name
-                        }
-                    }
+                com.example.core.designsystem.StatePickerField(
+                    stateCode = bizStateCode,
+                    stateName = bizStateName,
+                    onStateSelected = { code, name ->
+                        bizStateCode = code
+                        bizStateName = name
+                        bizStateError = null
+                    },
+                    label = "State / Place of Supply",
+                    placeholder = "Select state",
+                    errorText = bizStateError,
+                    gstinForMismatchCheck = bizGstin,
+                    includeOtherTerritory = true,
+                    testTagPrefix = "settings_biz_state"
                 )
             }
         }
@@ -2486,7 +2508,7 @@ fun ResetAppSubScreen(
         GlassSheet(
             onDismissRequest = { showResetConfirmDialog = false },
             modifier = Modifier.testTag("reset_app_confirm_sheet"),
-            title = if (prefs.appLockEnabled) "Confirm Factory Reset?" else "Type RESET to wipe app",
+            title = "Type RESET to wipe app",
             subtitle = "This permanently removes all local data on this device",
             bottomBar = {
                 if (!prefs.appLockEnabled) {
@@ -2505,6 +2527,7 @@ fun ResetAppSubScreen(
                 } else {
                     SheetBottomActionBar(
                         primaryLabel = "Proceed to Verify",
+                        primaryEnabled = typedMatches,
                         primaryTestTag = "reset_confirm_proceed_btn",
                         onPrimaryClick = {
                             showResetConfirmDialog = false
@@ -2531,25 +2554,23 @@ fun ResetAppSubScreen(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = if (prefs.appLockEnabled) {
-                        "This will permanently wipe all local companies, users, settings, and ledgers on this device. You will be prompted to verify your PIN or Biometric."
+                        "This will permanently wipe all local companies, users, settings, keys, and ledgers on this device. Type RESET below, then verify your PIN or biometric:"
                     } else {
-                        "App lock is currently off. This will permanently wipe all local companies, users, settings, and ledgers. Type RESET below to confirm:"
+                        "App lock is currently off. This will permanently wipe all local companies, users, settings, keys, and ledgers. Type RESET below to confirm:"
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (!prefs.appLockEnabled) {
-                    OutlinedTextField(
-                        value = typedText,
-                        onValueChange = { typedText = it },
-                        label = { Text("Type RESET") },
-                        singleLine = true,
-                        colors = fieldColors,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("reset_app_typed_confirm_input")
-                    )
-                }
+                OutlinedTextField(
+                    value = typedText,
+                    onValueChange = { typedText = it },
+                    label = { Text("Type RESET") },
+                    singleLine = true,
+                    colors = fieldColors,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("reset_app_typed_confirm_input")
+                )
             }
         }
     }

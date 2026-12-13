@@ -63,8 +63,8 @@ object GstConstants {
             effectiveFromMs = fyStartMsForTimestamp(now, company?.fyStartMonth ?: 4),
             registrationType = regType,
             gstin = gstin,
-            stateCode = detectedState?.code ?: company?.stateCode?.ifBlank { "27" } ?: "27",
-            stateName = detectedState?.name ?: company?.stateName?.ifBlank { "Maharashtra" } ?: "Maharashtra",
+            stateCode = detectedState?.code ?: company?.stateCode.orEmpty(),
+            stateName = detectedState?.name ?: company?.stateName.orEmpty(),
             pan = detectedPan,
             filingFrequency = FREQ_MONTHLY,
             turnoverBracket = TURNOVER_UP_TO_5CR,
@@ -1084,7 +1084,7 @@ object Step7A1GstEngine {
         val taxLinesByTxn = allTxnTaxLines.filter { !it.isDeleted }.groupBy { it.txnId }
         val linksBySource = allTxnLinks.filter { !it.isDeleted }.groupBy { it.sourceTxnId }
 
-        val supplierState = setting.stateCode.ifBlank { "27" }
+        val supplierState = setting.stateCode.trim()
         val requiredHsnDigits = GstConstants.requiredHsnDigits(setting)
 
         val b2bRows = mutableListOf<Gstr1B2bInvoiceRow>()
@@ -1607,7 +1607,7 @@ object Step7A1GstEngine {
         val linesByTxn = allTxnLines.filter { !it.isDeleted }.groupBy { it.txnId }
         val taxLinesByTxn = allTxnTaxLines.filter { !it.isDeleted }.groupBy { it.txnId }
         val linksBySource = allTxnLinks.filter { !it.isDeleted }.groupBy { it.sourceTxnId }
-        val supplierState = setting.stateCode.ifBlank { "27" }
+        val supplierState = setting.stateCode.trim()
 
         // Table 3.1 buckets
         var t31aTaxable = 0L; var t31aIgst = 0L; var t31aCgst = 0L; var t31aSgst = 0L; var t31aCess = 0L
@@ -1927,7 +1927,7 @@ object Step7A1GstEngine {
         }
 
         val requiredHsnDigits = GstConstants.requiredHsnDigits(setting)
-        val supplierState = setting.stateCode.ifBlank { "27" }
+        val supplierState = setting.stateCode.trim()
         val linesByTxn = allTxnLines.filter { !it.isDeleted }.groupBy { it.txnId }
         val linksBySource = allTxnLinks.filter { !it.isDeleted }.groupBy { it.sourceTxnId }
         val txnById = allTransactions.filter { !it.isDeleted }.associateBy { it.id }

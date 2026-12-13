@@ -28,8 +28,8 @@ data class GstSettingEntity(
     @ColumnInfo(name = "effective_from_ms") val effectiveFromMs: Long,
     @ColumnInfo(name = "registration_type") val registrationType: String = "REGULAR", // REGULAR, COMPOSITION, UNREGISTERED
     @ColumnInfo(name = "gstin") val gstin: String = "",
-    @ColumnInfo(name = "state_code") val stateCode: String = "27",
-    @ColumnInfo(name = "state_name") val stateName: String = "Maharashtra",
+    @ColumnInfo(name = "state_code") val stateCode: String = "",
+    @ColumnInfo(name = "state_name") val stateName: String = "",
     @ColumnInfo(name = "pan") val pan: String = "",
     @ColumnInfo(name = "filing_frequency") val filingFrequency: String = "MONTHLY", // MONTHLY, QUARTERLY_QRMP
     @ColumnInfo(name = "turnover_bracket") val turnoverBracket: String = "UP_TO_5CR", // UP_TO_5CR, ABOVE_5CR

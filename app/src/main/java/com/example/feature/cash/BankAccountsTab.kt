@@ -1249,7 +1249,7 @@ private fun BankAccountEditorSheet(
             value = accountName,
             onValueChange = { accountName = it; errorMsg = null },
             label = { Text("Account Name *") },
-            placeholder = { Text("e.g., HDFC Current A/C") },
+            placeholder = { Text("e.g., Current Account") },
             singleLine = true,
             colors = vanijyaTextFieldColors(),
             modifier = Modifier.fillMaxWidth().testTag("bank_account_name_input")
@@ -1259,7 +1259,7 @@ private fun BankAccountEditorSheet(
                 value = bankName,
                 onValueChange = { bankName = it },
                 label = { Text("Bank Name") },
-                placeholder = { Text("HDFC Bank") },
+                placeholder = { Text("Bank name") },
                 singleLine = true,
                 colors = vanijyaTextFieldColors(),
                 modifier = Modifier.weight(1f)

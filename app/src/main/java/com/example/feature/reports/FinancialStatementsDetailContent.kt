@@ -94,8 +94,51 @@ fun BusinessInsightsCard(
     onOpenReport: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    if (insights.isEmpty()) return
     val glass = LocalVanijyaGlass.current
+    if (insights.isEmpty()) {
+        GlassCard(
+            modifier = modifier
+                .fillMaxWidth()
+                .testTag("business_insights_empty_tip"),
+            cornerRadius = 22.dp,
+            accentTint = MaterialTheme.colorScheme.primary,
+            contentPadding = PaddingValues(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Insights,
+                        contentDescription = "Business Insights",
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Business Insights",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Create your first invoice or record an expense to see sales trends, margins, and overdue alerts here.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        return
+    }
     GlassCard(
         modifier = modifier
             .fillMaxWidth()

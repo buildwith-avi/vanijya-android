@@ -23,7 +23,6 @@ import com.example.core.database.DataIntegrityReport
 import com.example.core.database.ItemEntity
 import com.example.core.database.PartyEntity
 import com.example.core.database.PartyNoteEntity
-import com.example.core.database.SampleBusinessSeeder
 import com.example.core.database.ThemeMode
 import com.example.core.database.TxnLineEntity
 import com.example.core.database.VanijyaDatabase
@@ -265,14 +264,14 @@ class Step9BPartDERobolectricTest {
             )
 
             // Seed isolated Sample Business
-            val seeded = SampleBusinessSeeder.seedSampleBusiness(db, now)
-            assertEquals(SampleBusinessSeeder.SAMPLE_COMPANY_ID, seeded.id)
+            val seeded = TestSampleBusinessFixture.seedSampleBusiness(db, now)
+            assertEquals(TestSampleBusinessFixture.SAMPLE_COMPANY_ID, seeded.id)
 
             // Full Data Integrity check on Sample Business must be 100% healthy!
             val sampleReport = DataIntegrityEngine.runFullDiagnostics(
                 context = context,
                 db = db,
-                companyId = SampleBusinessSeeder.SAMPLE_COMPANY_ID
+                companyId = TestSampleBusinessFixture.SAMPLE_COMPANY_ID
             )
             assertTrue("SQLite PRAGMA integrity_check must pass", sampleReport.sqliteIntegrityOk)
             assertEquals(0, sampleReport.foreignKeyViolationCount)
@@ -283,9 +282,9 @@ class Step9BPartDERobolectricTest {
             assertTrue("Sample business should be 100% healthy", sampleReport.isHealthy)
 
             // Verify sample party notes exist & due follow-up query works
-            val notes = db.step9BDao().observePartyNotesForCompany(SampleBusinessSeeder.SAMPLE_COMPANY_ID).first()
+            val notes = db.step9BDao().observePartyNotesForCompany(TestSampleBusinessFixture.SAMPLE_COMPANY_ID).first()
             assertEquals(3, notes.size)
-            val dueNow = db.step9BDao().getDueFollowUpsNow(SampleBusinessSeeder.SAMPLE_COMPANY_ID, now)
+            val dueNow = db.step9BDao().getDueFollowUpsNow(TestSampleBusinessFixture.SAMPLE_COMPANY_ID, now)
             assertEquals(1, dueNow.size)
 
             // Inject an orphan txn_line into sample company and verify detection + repair
@@ -293,7 +292,7 @@ class Step9BPartDERobolectricTest {
                 listOf(
                     TxnLineEntity(
                         id = "orphan_line_1",
-                        companyId = SampleBusinessSeeder.SAMPLE_COMPANY_ID,
+                        companyId = TestSampleBusinessFixture.SAMPLE_COMPANY_ID,
                         txnId = "non_existent_txn_id",
                         lineIndex = 0,
                         itemId = "",
@@ -307,13 +306,13 @@ class Step9BPartDERobolectricTest {
                     )
                 )
             )
-            val afterOrphan = DataIntegrityEngine.runFullDiagnostics(context, db, SampleBusinessSeeder.SAMPLE_COMPANY_ID)
+            val afterOrphan = DataIntegrityEngine.runFullDiagnostics(context, db, TestSampleBusinessFixture.SAMPLE_COMPANY_ID)
             assertEquals(1, afterOrphan.orphanTxnLineCount)
             assertFalse(afterOrphan.isHealthy)
 
-            val repairedCount = DataIntegrityEngine.repairOrphanTxnLines(db, SampleBusinessSeeder.SAMPLE_COMPANY_ID)
+            val repairedCount = DataIntegrityEngine.repairOrphanTxnLines(db, TestSampleBusinessFixture.SAMPLE_COMPANY_ID)
             assertEquals(1, repairedCount)
-            val afterRepair = DataIntegrityEngine.runFullDiagnostics(context, db, SampleBusinessSeeder.SAMPLE_COMPANY_ID)
+            val afterRepair = DataIntegrityEngine.runFullDiagnostics(context, db, TestSampleBusinessFixture.SAMPLE_COMPANY_ID)
             assertEquals(0, afterRepair.orphanTxnLineCount)
             assertTrue(afterRepair.isHealthy)
 
@@ -322,7 +321,7 @@ class Step9BPartDERobolectricTest {
             assertTrue(DataIntegrityEngine.optimizeDatabase(db))
 
             // Delete Sample Business -> must wipe sample company completely and leave real company untouched!
-            assertTrue(SampleBusinessSeeder.deleteSampleBusiness(db))
+            assertTrue(TestSampleBusinessFixture.deleteSampleBusiness(db))
             val remainingCompanies = db.coreDao().getCompaniesNow()
             assertEquals(1, remainingCompanies.size)
             assertEquals(realCompany.id, remainingCompanies.first().id)
@@ -331,9 +330,9 @@ class Step9BPartDERobolectricTest {
             assertEquals(1, remainingRealParties.size)
             assertEquals("Real Customer Ltd", remainingRealParties.first().name)
 
-            val remainingSampleParties = db.step3ADao().getAllPartiesNow(SampleBusinessSeeder.SAMPLE_COMPANY_ID)
+            val remainingSampleParties = db.step3ADao().getAllPartiesNow(TestSampleBusinessFixture.SAMPLE_COMPANY_ID)
             assertTrue(remainingSampleParties.isEmpty())
-            val remainingSampleNotes = db.step9BDao().observePartyNotesForCompany(SampleBusinessSeeder.SAMPLE_COMPANY_ID).first()
+            val remainingSampleNotes = db.step9BDao().observePartyNotesForCompany(TestSampleBusinessFixture.SAMPLE_COMPANY_ID).first()
             assertTrue(remainingSampleNotes.isEmpty())
         } finally {
             db.close()
@@ -495,10 +494,7 @@ class Step9BPartDERobolectricTest {
                             onRunDiagnostics = {},
                             onRepairBalancesAndOrphans = { cb -> cb(true, "Healthy") },
                             onRebuildSearchIndexes = { cb -> cb(true, "Rebuilt") },
-                            onOptimizeDatabase = { cb -> cb(true, "Optimized") },
-                            onLoadSampleBusiness = { cb -> cb(true, "Loaded") },
-                            onDeleteSampleBusiness = { cb -> cb(true, "Removed") },
-                            onSwitchToSampleBusiness = {}
+                            onOptimizeDatabase = { cb -> cb(true, "Optimized") }
                         )
                     }
                 }

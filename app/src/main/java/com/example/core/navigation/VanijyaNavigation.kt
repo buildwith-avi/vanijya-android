@@ -293,8 +293,7 @@ data class Step9BShellProps(
     val onRepairBalancesAndOrphans: ((Boolean, String) -> Unit) -> Unit = { cb -> cb(true, "Checked") },
     val onRebuildSearchIndexes: ((Boolean, String) -> Unit) -> Unit = { cb -> cb(true, "Rebuilt") },
     val onOptimizeDatabase: ((Boolean, String) -> Unit) -> Unit = { cb -> cb(true, "Optimized") },
-    val onLoadSampleBusiness: ((Boolean, String) -> Unit) -> Unit = { cb -> cb(true, "Loaded") },
-    val onDeleteSampleBusiness: ((Boolean, String) -> Unit) -> Unit = { cb -> cb(true, "Removed") }
+    val onDismissGettingStarted: () -> Unit = {}
 )
 
 private fun NavGraphBuilder.composableRoute(
@@ -1200,7 +1199,8 @@ fun VanijyaMainShell(
                                                 !reconciliationProps.step8AProps.step8BProps.autoBackupSettings.firstInvoiceTipDismissed
                                         },
                                         onDismissFirstInvoiceBackupTip = reconciliationProps.step8AProps.onDismissFirstInvoiceBackupTip,
-                                        onRestoreFirmFromBackup = reconciliationProps.step8AProps.onPickRestoreUriForNewBusiness
+                                        onRestoreFirmFromBackup = reconciliationProps.step8AProps.onPickRestoreUriForNewBusiness,
+                                        onDismissGettingStarted = step9BProps.onDismissGettingStarted
                                     )
                                 }
                                 val renderBillingScreen: @Composable (Int, BillingLaunchAction) -> Unit = { segIdx, action ->
@@ -1257,6 +1257,10 @@ fun VanijyaMainShell(
                                                 pendingBillingActionName = BillingLaunchAction.NONE.name
                                             },
                                             onNavigateToStock = { navigateToTab("stock") },
+                                            onOpenBusinessProfile = {
+                                                pendingSettingsDestinationName = SettingsDestination.BUSINESS_PROFILE.name
+                                                navigateToRoute("settings")
+                                            },
                                             onSaveEinvoiceInfo = gstProps.callbacks.onSaveEinvoiceInfo,
                                             onSaveEwayInfo = gstProps.callbacks.onSaveEwayInfo,
                                             onSaveTdsEntry = { entry -> taxProps.callbacks.onSaveTdsEntry(entry) {} }
@@ -1589,8 +1593,6 @@ fun VanijyaMainShell(
                                                     onRepairBalancesAndOrphans = step9BProps.onRepairBalancesAndOrphans,
                                                     onRebuildSearchIndexes = step9BProps.onRebuildSearchIndexes,
                                                     onOptimizeDatabase = step9BProps.onOptimizeDatabase,
-                                                    onLoadSampleBusiness = step9BProps.onLoadSampleBusiness,
-                                                    onDeleteSampleBusiness = step9BProps.onDeleteSampleBusiness,
                                                     onNavigateToRoute = { target -> navigateToRoute(target) }
                                                 )
                                             ),
@@ -2315,11 +2317,11 @@ fun VanijyaMainShell(
     // TOP-BAR SHEET 2: Profile Avatar Glass Sheet
     // Includes: profile and business name, Switch Firm, Switch User, Business Tools, Settings, Backup and Restore, Lock app now, Help, About
     if (showProfileAvatarSheet) {
-        val firmName = activeCompany?.businessName?.ifBlank { "A.K. Enterprises" } ?: "A.K. Enterprises"
+        val firmName = activeCompany?.businessName?.ifBlank { "Your business" } ?: "Your business"
         GlassSheet(
             onDismissRequest = { showProfileAvatarSheet = false },
             title = "${prefs.activeUserName} (${activeRolePerms.displayRoleLabel})",
-            subtitle = "$firmName • ${activeCompany?.stateName ?: "Maharashtra"}"
+            subtitle = if (!activeCompany?.stateName.isNullOrBlank()) "$firmName • ${activeCompany?.stateName}" else firmName
         ) {
             val avatarActions = buildList {
                 if (activeRolePerms.canAccessSettings) {
@@ -2521,9 +2523,9 @@ fun VanijyaMainShell(
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "• Bottom Bar: Switch between Dashboard, Billing, Parties, Staff, and Stock.\n" +
-                        "• Reports: Open from the Dashboard top bar chart icon, Dashboard All Features tile, or Avatar menu.\n" +
+                        "• Reports: Open from the Dashboard All Features tile or Avatar menu.\n" +
                         "• Top Bar Gear Icon: Open full Settings from any tab.\n" +
-                        "• Role Switching: Use 6-digit PINs (Owner 123456, Manager 222222, Sales 333333, Accountant 444444, Viewer 555555).\n" +
+                        "• Role Switching: Add staff users in Settings > Security & Users, then switch roles using their 6-digit PINs.\n" +
                         "• Hide Amounts: Toggle the eye icon in the top bar or in Settings > Security to mask amounts across all tabs.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -2675,7 +2677,7 @@ fun VanijyaMainShell(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Enter 6-digit PIN for Owner (your PIN), Manager (222222), Salesperson (333333), Accountant (444444), or Viewer (555555):",
+                        text = "Enter the 6-digit PIN for your Owner account or a user you added in Settings:",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

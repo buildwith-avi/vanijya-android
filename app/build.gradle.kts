@@ -182,17 +182,68 @@ val verifyNoInternetPermission = tasks.register<VerifyNoInternetPermissionTask>(
   )
 }
 
+abstract class VerifyNoSampleDataInMainTask : org.gradle.api.DefaultTask() {
+  @get:org.gradle.api.tasks.InputDirectory
+  abstract val mainSrcDir: org.gradle.api.file.DirectoryProperty
+
+  @org.gradle.api.tasks.TaskAction
+  fun verify() {
+    val root = mainSrcDir.get().asFile
+    val forbiddenTokens = listOf(
+      "SampleBusinessSeeder",
+      "SAMPLE_COMPANY_ID",
+      "Load sample business",
+      "Try With Sample Business",
+      "Shree Ganesh",
+      "A.K. Enterprises",
+      "Mehta Kirana",
+      "ganeshtraders@"
+    )
+    root.walkTopDown()
+      .filter { it.isFile && (it.extension == "kt" || it.extension == "java" || it.extension == "xml") }
+      .forEach { file ->
+        val text = file.readText()
+        forbiddenTokens.forEach { token ->
+          if (text.contains(token)) {
+            throw GradleException(
+              "LAUNCH CLEAN-UP VIOLATION: Forbidden sample/dummy token '$token' found in ${file.relativeTo(root)}"
+            )
+          }
+        }
+      }
+    val assetsDir = File(root, "assets")
+    if (assetsDir.exists()) {
+      val allowedAssets = setOf("hsn_sac_directory.csv")
+      assetsDir.walkTopDown()
+        .filter { it.isFile && (it.extension.equals("csv", true) || it.extension.equals("json", true) || it.extension.equals("db", true)) }
+        .forEach { asset ->
+          if (asset.name !in allowedAssets) {
+            throw GradleException(
+              "LAUNCH CLEAN-UP VIOLATION: Unexpected prepopulated data asset '${asset.name}' in src/main/assets"
+            )
+          }
+        }
+    }
+  }
+}
+
+val verifyNoSampleDataInMain = tasks.register<VerifyNoSampleDataInMainTask>("verifyNoSampleDataInMain") {
+  group = "verification"
+  description = "Fails if sample business seeders, dummy business names, or unexpected data assets exist in app/src/main"
+  mainSrcDir.set(layout.projectDirectory.dir("src/main"))
+}
+
 tasks.register("verifyOfflineSecurity") {
   group = "verification"
-  description = "Alias for verifyNoInternetPermission offline manifest and dependency audit"
-  dependsOn(verifyNoInternetPermission)
+  description = "Alias for verifyNoInternetPermission offline manifest, dependency, and clean-launch audit"
+  dependsOn(verifyNoInternetPermission, verifyNoSampleDataInMain)
 }
 
 tasks.matching { it.name.startsWith("process") && it.name.endsWith("MainManifest") }.configureEach {
   finalizedBy(verifyNoInternetPermission)
 }
 tasks.matching { it.name == "check" }.configureEach {
-  dependsOn(verifyNoInternetPermission)
+  dependsOn(verifyNoInternetPermission, verifyNoSampleDataInMain)
 }
 
 // Strictly offline dependencies only (no network, Firebase, or cloud libraries)

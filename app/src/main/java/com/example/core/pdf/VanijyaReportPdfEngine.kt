@@ -96,7 +96,7 @@ data class ReportPdfDocumentSpec(
     val footerTotalsRow: List<PdfTableCell>? = null,
     val footerExportValues: List<Any?>? = footerTotalsRow?.map { it.text },
     val extraSections: List<ReportSubTableSection> = emptyList(),
-    val emptyMessage: String = "No records found for the selected period and filters.",
+    val emptyMessage: String = "No data for this period.",
     val forceLandscape: Boolean = false,
     val fileNameBase: String = reportId,
     val notesFooter: String = ""

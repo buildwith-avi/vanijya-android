@@ -385,39 +385,13 @@ object BusinessInsightsEngine {
             )
         }
 
-        // Guarantee at least 3 clean insights even on a fresh/light company database
-        if (insights.size < 3) {
-            val totalRec = parties.filter { !it.isDeleted && it.currentBalancePaise > 0L }.sumOf { it.currentBalancePaise }
-            if (insights.none { it.id == "insight_receivables_fallback" }) {
-                insights += BusinessInsight(
-                    id = "insight_receivables_fallback",
-                    title = "Receivables & ageing overview",
-                    subtitle = "Track pending customer dues by 0–30, 31–60 & 90+ days",
-                    metricBadge = Money(totalRec).formatIndian(decimals = 0),
-                    severity = InsightSeverity.NEUTRAL,
-                    targetReportId = "receivable_aging"
-                )
-            }
-        }
-        if (insights.size < 3) {
-            insights += BusinessInsight(
-                id = "insight_pnl_fallback",
-                title = "Review Profit & Loss statement",
-                subtitle = "Compare trading margin, indirect expenses & net profit",
-                metricBadge = "P&L",
-                severity = InsightSeverity.NEUTRAL,
-                targetReportId = "pnl"
-            )
-        }
-        if (insights.size < 3) {
-            insights += BusinessInsight(
-                id = "insight_bs_fallback",
-                title = "Check Balance Sheet & opening balances",
-                subtitle = "Verify assets, liabilities, stock valuation & owner capital",
-                metricBadge = "B/S",
-                severity = InsightSeverity.NEUTRAL,
-                targetReportId = "balancesheet"
-            )
+        val hasAnyBusinessData = activeTxns.isNotEmpty() ||
+            activeExp.isNotEmpty() ||
+            items.any { !it.isDeleted } ||
+            parties.any { !it.isDeleted }
+
+        if (!hasAnyBusinessData) {
+            return emptyList()
         }
 
         return insights.take(5)

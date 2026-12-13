@@ -163,7 +163,7 @@ object GstAndPayrollReportPdfGenerators {
             if (list.isEmpty()) return@forEach
             list.forEach { d ->
                 val dStr = dateFmt.format(Date(d.txnDate))
-                val pos = d.placeOfSupplyStateCode.ifBlank { "27" }
+                val pos = d.placeOfSupplyStateCode.ifBlank { "-" }
                 rows.add(
                     ReportDataRow(
                         cells = listOf(

@@ -58,6 +58,7 @@ import com.example.core.database.LeaveTypeEntity
 import com.example.core.database.LoanEntity
 import com.example.core.database.LoanScheduleEntity
 import com.example.core.database.AdvanceLoanEntity
+import com.example.core.model.Validators
 import com.example.core.database.AdvanceRecoveryEntity
 import com.example.core.database.OtherIncomeEntity
 import com.example.core.database.PayrollLineEntity
@@ -130,7 +131,24 @@ class VanijyaViewModel @Inject constructor(
 
     val appPrefs: StateFlow<AppPreferencesState> = repository.appPrefs
 
+    private val _isCompaniesLoaded = MutableStateFlow(false)
+    val isCompaniesLoaded: StateFlow<Boolean> = _isCompaniesLoaded.asStateFlow()
+
+    private val _isCompletingOnboarding = MutableStateFlow(false)
+    val isCompletingOnboarding: StateFlow<Boolean> = _isCompletingOnboarding.asStateFlow()
+
+    private val _onboardingError = MutableStateFlow<String?>(null)
+    val onboardingError: StateFlow<String?> = _onboardingError.asStateFlow()
+
     val companies: StateFlow<List<CompanyEntity>> = repository.observeCompanies()
+        .let { flow ->
+            kotlinx.coroutines.flow.flow {
+                flow.collect { list ->
+                    _isCompaniesLoaded.value = true
+                    emit(list)
+                }
+            }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val recentlyDeletedCompanies: StateFlow<List<CompanyEntity>> = repository.observeRecentlyDeletedCompanies()
@@ -1048,35 +1066,83 @@ class VanijyaViewModel @Inject constructor(
         _pinErrorMessage.value = null
     }
 
-    fun completeOnboarding(form: OnboardingFormData) {
+    fun clearOnboardingError() {
+        _onboardingError.value = null
+    }
+
+    fun dismissGettingStartedCard() {
+        repository.updatePreferences { it.copy(gettingStartedDismissed = true) }
+    }
+
+    fun completeOnboarding(
+        form: OnboardingFormData,
+        operationId: String? = null,
+        onResult: (Boolean, String?) -> Unit = { _, _ -> }
+    ) {
+        if (_isCompletingOnboarding.value) return
+        val trimmedName = form.businessName.trim()
+        if (trimmedName.isEmpty()) {
+            val msg = "Business / Trade Name is required."
+            _onboardingError.value = msg
+            onResult(false, msg)
+            return
+        }
+        if (form.appLockEnabled && form.ownerPin.length != 6) {
+            val msg = "Please enter a 6-digit PIN or choose Skip for now."
+            _onboardingError.value = msg
+            onResult(false, msg)
+            return
+        }
+        _isCompletingOnboarding.value = true
+        _onboardingError.value = null
         viewModelScope.launch {
-            repository.createBusinessWithDefaults(
-                businessName = form.businessName,
-                legalName = form.legalName,
-                address = form.address,
-                phone = form.phone,
-                email = form.email,
-                gstin = form.gstin,
-                pan = form.pan,
-                stateCode = form.stateCode,
-                stateName = form.stateName,
-                businessType = form.businessType,
-                gstMode = form.gstMode,
-                fyStartMonth = form.fyStartMonth,
-                upiId = form.upiId,
-                bankName = form.bankName,
-                bankAccountNo = form.bankAccountNo,
-                bankIfsc = form.bankIfsc,
-                logoUri = form.logoUri,
-                signatureUri = form.signatureUri,
-                ownerPin = form.ownerPin,
-                biometricEnabled = form.biometricEnabled,
-                languageCode = form.languageCode,
-                appLockEnabled = form.appLockEnabled
-            )
-            _hasAppLockConfigured.value = repository.hasAppLockConfigured()
-            _isVaultLocked.value = form.appLockEnabled
-            syncWidgetLockState(form.appLockEnabled)
+            try {
+                repository.createBusinessWithDefaults(
+                    businessName = trimmedName,
+                    legalName = form.legalName.trim(),
+                    address = form.address.trim(),
+                    phone = form.phone.trim(),
+                    email = form.email.trim(),
+                    gstin = form.gstin.trim(),
+                    pan = form.pan.trim(),
+                    stateCode = form.stateCode,
+                    stateName = form.stateName,
+                    businessType = form.businessType,
+                    gstMode = form.gstMode,
+                    fyStartMonth = form.fyStartMonth,
+                    upiId = form.upiId.trim(),
+                    bankName = form.bankName.trim(),
+                    bankAccountNo = form.bankAccountNo.trim(),
+                    bankIfsc = form.bankIfsc.trim(),
+                    logoUri = form.logoUri,
+                    signatureUri = form.signatureUri,
+                    ownerPin = form.ownerPin,
+                    biometricEnabled = form.biometricEnabled,
+                    languageCode = form.languageCode,
+                    appLockEnabled = form.appLockEnabled,
+                    setupOperationId = operationId
+                )
+                com.example.core.diagnostics.DraftPersistenceStore.clearDraft(
+                    repository.applicationContext(),
+                    "onboarding_setup_draft_v1"
+                )
+                _hasAppLockConfigured.value = repository.hasAppLockConfigured()
+                // Land straight on Dashboard after setup instead of immediately locking the user out.
+                _isVaultLocked.value = false
+                syncWidgetLockState(false)
+                _isCompletingOnboarding.value = false
+                onResult(true, null)
+            } catch (err: Exception) {
+                com.example.core.diagnostics.AppDiagnosticsStore.recordError(
+                    repository.applicationContext(),
+                    "OnboardingSetup",
+                    err
+                )
+                val msg = err.message ?: "Could not create your business profile. Please try again."
+                _onboardingError.value = msg
+                _isCompletingOnboarding.value = false
+                onResult(false, msg)
+            }
         }
     }
 
@@ -1164,31 +1230,44 @@ class VanijyaViewModel @Inject constructor(
     }
 
     fun createAdditionalCompany(name: String, gstin: String) {
+        val trimmedName = name.trim()
+        if (trimmedName.isEmpty()) return
         viewModelScope.launch {
             val current = appPrefs.value
-            repository.createBusinessWithDefaults(
-                businessName = name,
-                legalName = name,
-                address = "",
-                phone = "",
-                email = "",
-                gstin = gstin,
-                pan = "",
-                stateCode = "27",
-                stateName = "Maharashtra",
-                businessType = "Retail & Wholesale",
-                gstMode = "REGULAR_GST",
-                fyStartMonth = 4,
-                upiId = "",
-                bankName = "",
-                bankAccountNo = "",
-                bankIfsc = "",
-                logoUri = "",
-                signatureUri = "",
-                ownerPin = "123456",
-                biometricEnabled = current.biometricEnabled,
-                languageCode = current.languageCode
-            )
+            val (existingHash, existingSalt) = repository.getExistingOwnerCredentials()
+            val lockEnabledForNewFirm = current.appLockEnabled && existingHash.isNotBlank() && existingSalt.isNotBlank()
+            val cleanGstin = gstin.trim().uppercase()
+            val detectedState = Validators.extractStateFromGstin(cleanGstin)
+            val detectedPan = Validators.extractPanFromGstin(cleanGstin).orEmpty()
+            runCatching {
+                repository.createBusinessWithDefaults(
+                    businessName = trimmedName,
+                    legalName = trimmedName,
+                    address = "",
+                    phone = "",
+                    email = "",
+                    gstin = cleanGstin,
+                    pan = detectedPan,
+                    stateCode = detectedState?.code.orEmpty(),
+                    stateName = detectedState?.name.orEmpty(),
+                    businessType = "",
+                    gstMode = if (cleanGstin.isNotBlank()) "REGULAR_GST" else "",
+                    fyStartMonth = current.fyStartMonth,
+                    upiId = "",
+                    bankName = "",
+                    bankAccountNo = "",
+                    bankIfsc = "",
+                    logoUri = "",
+                    signatureUri = "",
+                    ownerPin = "",
+                    biometricEnabled = current.biometricEnabled && lockEnabledForNewFirm,
+                    languageCode = current.languageCode,
+                    appLockEnabled = lockEnabledForNewFirm,
+                    ownerName = current.activeUserName.ifBlank { "Owner" },
+                    existingPinHash = existingHash,
+                    existingPinSalt = existingSalt
+                )
+            }
         }
     }
 
@@ -1389,22 +1468,6 @@ class VanijyaViewModel @Inject constructor(
         }
     }
 
-    fun loadSampleBusiness(onComplete: (Boolean, String) -> Unit = { _, _ -> }) {
-        viewModelScope.launch {
-            val (ok, msg) = repository.loadSampleBusiness()
-            _dataIntegrityReport.value = repository.runDataIntegrityDiagnostics()
-            onComplete(ok, msg)
-        }
-    }
-
-    fun deleteSampleBusiness(onComplete: (Boolean, String) -> Unit = { _, _ -> }) {
-        viewModelScope.launch {
-            val (ok, msg) = repository.deleteSampleBusiness()
-            _dataIntegrityReport.value = repository.runDataIntegrityDiagnostics()
-            onComplete(ok, msg)
-        }
-    }
-
     fun addCustomRoleWithUser(
         fullName: String,
         customRoleName: String,
@@ -1513,7 +1576,11 @@ class VanijyaViewModel @Inject constructor(
             val matched = repository.verifyPinForActiveCompany(pin)
             if (matched != null) {
                 repository.resetEntireApp()
+                pinRateLimiter.recordSuccess()
+                _pinRateLimitStatus.value = pinRateLimiter.currentStatus()
+                _hasAppLockConfigured.value = false
                 _isVaultLocked.value = false
+                (repository.applicationContext() as? VanijyaApp)?.finalizeHardResetAsync()
                 onResult(true)
             } else {
                 onResult(false)
@@ -1524,7 +1591,11 @@ class VanijyaViewModel @Inject constructor(
     fun resetAppAfterBiometric() {
         viewModelScope.launch {
             repository.resetEntireApp()
+            pinRateLimiter.recordSuccess()
+            _pinRateLimitStatus.value = pinRateLimiter.currentStatus()
+            _hasAppLockConfigured.value = false
             _isVaultLocked.value = false
+            (repository.applicationContext() as? VanijyaApp)?.finalizeHardResetAsync()
         }
     }
 

@@ -257,7 +257,7 @@ class FiveChangesUiAndFlowRobolectricTest {
             val baseDensity = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, fontScale = 1.3f)) {
                 VanijyaTheme(themeMode = activeTheme) {
-                    AmbientMeshBackground {
+                    GlassBackgroundBox {
                         StaffFoundationScreen(
                             staffProps = StaffShellProps(
                                 data = StaffScreenData(
@@ -314,7 +314,7 @@ class FiveChangesUiAndFlowRobolectricTest {
             val baseDensity = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, fontScale = 1.3f)) {
                 VanijyaTheme(themeMode = activeTheme) {
-                    AmbientMeshBackground {
+                    GlassBackgroundBox {
                         CashBankFoundationScreen(
                             data = CashBankScreenData(activeCompany = sampleCompany())
                         )
@@ -362,7 +362,7 @@ class FiveChangesUiAndFlowRobolectricTest {
             val baseDensity = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, fontScale = 1.3f)) {
                 VanijyaTheme(themeMode = activeTheme) {
-                    AmbientMeshBackground {
+                    GlassBackgroundBox {
                         EmployeeFormScreen(
                             companyId = "comp_5c",
                             existingEmployee = null,
@@ -518,7 +518,7 @@ class FiveChangesUiAndFlowRobolectricTest {
             val listState = rememberLazyListState()
             CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, fontScale = 1.3f)) {
                 VanijyaTheme(themeMode = activeTheme) {
-                    AmbientMeshBackground {
+                    GlassBackgroundBox {
                         AppLockSubScreen(
                             prefs = AppPreferencesState(
                                 onboardingCompleted = true,

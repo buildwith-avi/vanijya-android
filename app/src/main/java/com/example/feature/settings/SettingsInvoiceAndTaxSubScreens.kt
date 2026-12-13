@@ -551,7 +551,7 @@ fun InvoiceTemplatesColorsSubScreen(
 
     if (showColorPickerSheet) {
         InvoiceAccentColorPickerSheet(
-            businessName = activeCompany?.businessName ?: "Shree Ganesh Enterprises",
+            businessName = activeCompany?.businessName?.ifBlank { "Your business" } ?: "Your business",
             selectedColor = selectedAccent,
             blackAndWhite = printSettings.blackAndWhitePrint,
             selectedTemplate = selectedTemplate,

@@ -1,32 +1,53 @@
 package com.example
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import com.example.core.designsystem.GlassBackgroundBox
+import com.example.core.designsystem.VanijyaVectorLogoMark
 import com.example.core.designsystem.rememberReduceMotionEnabled
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.core.database.AppPreferencesState
 import com.example.core.database.CompanyEntity
+import com.example.core.database.ThemeMode
 import com.example.core.model.CashBookCalculator
 import com.example.core.model.SalesDocTypes
 import com.example.core.navigation.Step9BShellProps
@@ -43,6 +64,7 @@ import com.example.feature.settings.SettingsReconciliationProps
 import com.example.feature.settings.SettingsStep6BProps
 import com.example.feature.settings.SettingsStep7A1Props
 import com.example.feature.settings.Step7B1SettingsProps
+import com.example.feature.settings.VbkRestoreUiState
 import com.example.feature.staff.StaffScreenCallbacks
 import com.example.feature.staff.StaffScreenData
 import com.example.feature.staff.StaffShellProps
@@ -55,11 +77,10 @@ import com.example.ui.theme.VanijyaTheme
 class MainActivity : AppCompatActivity() {
 
     private var pendingAlertRoute by mutableStateOf<String?>(null)
+    private var pendingRecoveryRestore by mutableStateOf<Triple<Uri, String, Long>?>(null)
 
-    private val viewModel: VanijyaViewModel by viewModels {
-        val app = application as VanijyaApp
-        VanijyaViewModel.provideFactory(app.coreRepository)
-    }
+    @Volatile
+    private var splashMaxHoldElapsed: Boolean = false
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -70,105 +91,227 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val app = application as VanijyaApp
+        val initialSyncedTheme = com.example.ui.theme.ThemePreferenceMirror.read(app)
+        com.example.ui.theme.ThemePreferenceMirror.applyAppCompatNightMode(initialSyncedTheme)
+
+        val splashScreen = installSplashScreen()
+        // Keep system splash briefly while background vault initialization finishes (max ~400ms),
+        // then smoothly hand off to lightweight PreparingAppScreen if slower hardware is still opening SQLCipher.
+        splashScreen.setKeepOnScreenCondition {
+            !splashMaxHoldElapsed && app.startupVaultState.value is StartupVaultState.Checking
+        }
+        Handler(Looper.getMainLooper()).postDelayed({ splashMaxHoldElapsed = true }, 400L)
+
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        val systemNightNow = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val startDarkBars = com.example.ui.theme.ThemePreferenceMirror.isDarkEffective(initialSyncedTheme, systemNightNow)
+        val barStyle = if (startDarkBars) {
+            androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        } else {
+            androidx.activity.SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            )
+        }
+        enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
         pendingAlertRoute = intent?.getStringExtra("vanijya_alert_route")?.takeIf { it.isNotBlank() }
 
         setContent {
-            val prefs by viewModel.appPrefs.collectAsStateWithLifecycle()
-            val companies by viewModel.companies.collectAsStateWithLifecycle()
-            val isLocked by viewModel.isVaultLocked.collectAsStateWithLifecycle()
-            val pinError by viewModel.pinErrorMessage.collectAsStateWithLifecycle()
-            val pinRateLimitStatus by viewModel.pinRateLimitStatus.collectAsStateWithLifecycle()
+            val startupVaultState by app.startupVaultState.collectAsStateWithLifecycle()
+            val vaultSessionVersion by app.vaultSessionVersion.collectAsStateWithLifecycle()
+            val startupThemeMode = remember(vaultSessionVersion) {
+                com.example.ui.theme.ThemePreferenceMirror.read(app)
+            }
 
-            val startupVaultState by (application as VanijyaApp).startupVaultState.collectAsStateWithLifecycle()
+            when (val vaultState = startupVaultState) {
+                is StartupVaultState.Checking -> {
+                    VanijyaTheme(themeMode = startupThemeMode) {
+                        PreparingAppScreen()
+                    }
+                }
 
-            LaunchedEffect(prefs.blockScreenshots, isLocked, prefs.appLockEnabled) {
-                // Only apply FLAG_SECURE when the user explicitly enables "Block screenshots";
-                // applying FLAG_SECURE automatically on LockScreen blacks out virtual/streaming displays.
-                if (prefs.blockScreenshots) {
-                    window.setFlags(
-                        WindowManager.LayoutParams.FLAG_SECURE,
-                        WindowManager.LayoutParams.FLAG_SECURE
+                is StartupVaultState.Corrupted -> {
+                    VanijyaTheme(themeMode = startupThemeMode) {
+                        Surface(
+                            modifier = Modifier.fillMaxSize(),
+                            color = MaterialTheme.colorScheme.background
+                        ) {
+                            com.example.feature.security.StartupDbRecoveryScreen(
+                                errorSummary = vaultState.summary,
+                                restoreState = VbkRestoreUiState(),
+                                onPickRestoreUri = { uri, name, size ->
+                                    // Reset unreadable vault file cleanly, then immediately open restore for the picked .vbk
+                                    pendingRecoveryRestore = Triple(uri, name, size)
+                                    app.resetCorruptedVaultFileAndRecover()
+                                },
+                                onSubmitRestorePassword = {},
+                                onExecuteRestore = {},
+                                onCompletePostRestorePinSetup = { _, _, _ -> },
+                                onDismissRestoreFlow = {},
+                                onRetryStartupCheck = { app.verifyStartupVaultIntegrity() },
+                                onConfirmResetVault = { app.resetCorruptedVaultFileAndRecover() }
+                            )
+                        }
+                    }
+                }
+
+                is StartupVaultState.Healthy -> {
+                    VanijyaHealthyAppContent(
+                        activity = this@MainActivity,
+                        app = app,
+                        vaultSessionVersion = vaultSessionVersion,
+                        pendingAlertRoute = pendingAlertRoute,
+                        onConsumePendingAlertRoute = { pendingAlertRoute = null },
+                        pendingRecoveryRestore = pendingRecoveryRestore,
+                        onConsumePendingRecoveryRestore = { pendingRecoveryRestore = null }
                     )
-                } else {
-                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                }
-                // On API 33+, suppress Recents thumbnails only when blocking screenshots or actively locked.
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                    val hideRecentsPreview = prefs.blockScreenshots || (isLocked && prefs.appLockEnabled)
-                    runCatching { setRecentsScreenshotEnabled(!hideRecentsPreview) }
                 }
             }
+        }
+    }
+}
 
-            val lifecycleOwner = LocalLifecycleOwner.current
-            DisposableEffect(lifecycleOwner) {
-                val observer = LifecycleEventObserver { _, event ->
-                    when (event) {
-                        Lifecycle.Event.ON_STOP -> viewModel.onAppBackgrounded()
-                        Lifecycle.Event.ON_START -> viewModel.onAppResumed()
-                        else -> Unit
-                    }
-                }
-                lifecycleOwner.lifecycle.addObserver(observer)
-                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-            }
-
-            val activeCompany = companies.firstOrNull { it.id == prefs.activeCompanyId }
-                ?: companies.firstOrNull()
-
-            val rootThemeMode = if (!prefs.onboardingCompleted) {
-                com.example.core.database.ThemeMode.LIGHT
-            } else {
-                prefs.themeMode
-            }
-
-            VanijyaTheme(
-                themeMode = rootThemeMode,
-                reduceGlassEffects = prefs.reduceGlassEffects
+@Composable
+private fun PreparingAppScreen() {
+    GlassBackgroundBox(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("startup_preparing_screen")
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
-                ) {
-                    val screenStage = when {
-                        startupVaultState is StartupVaultState.Corrupted -> "DB_RECOVERY"
-                        !prefs.onboardingCompleted -> "ONBOARDING"
-                        isLocked && prefs.appLockEnabled -> "LOCK_SCREEN"
-                        else -> "DASHBOARD"
-                    }
+                VanijyaVectorLogoMark(size = 64.dp)
+                Text(
+                    text = "Vanijya",
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                CircularProgressIndicator(
+                    modifier = Modifier.size(28.dp),
+                    strokeWidth = 3.dp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Preparing your app",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
 
-                    val onboardingRestoreState by viewModel.vbkRestoreUiState.collectAsStateWithLifecycle()
-                    val reduceMotion = rememberReduceMotionEnabled()
+@Composable
+private fun VanijyaHealthyAppContent(
+    activity: MainActivity,
+    app: VanijyaApp,
+    vaultSessionVersion: Int,
+    pendingAlertRoute: String?,
+    onConsumePendingAlertRoute: () -> Unit,
+    pendingRecoveryRestore: Triple<Uri, String, Long>?,
+    onConsumePendingRecoveryRestore: () -> Unit
+) {
+    val viewModel: VanijyaViewModel = viewModel(
+        key = "vanijya_vm_$vaultSessionVersion",
+        factory = VanijyaViewModel.provideFactory(app.coreRepository)
+    )
 
-                    Crossfade(
-                        targetState = screenStage,
-                        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 220),
-                        label = "root_flow"
-                    ) { stage ->
+    val prefs by viewModel.appPrefs.collectAsStateWithLifecycle()
+    val companies by viewModel.companies.collectAsStateWithLifecycle()
+    val isCompaniesLoaded by viewModel.isCompaniesLoaded.collectAsStateWithLifecycle()
+    val isLocked by viewModel.isVaultLocked.collectAsStateWithLifecycle()
+    val pinError by viewModel.pinErrorMessage.collectAsStateWithLifecycle()
+    val pinRateLimitStatus by viewModel.pinRateLimitStatus.collectAsStateWithLifecycle()
+    val isCompletingOnboarding by viewModel.isCompletingOnboarding.collectAsStateWithLifecycle()
+    val onboardingError by viewModel.onboardingError.collectAsStateWithLifecycle()
+
+    LaunchedEffect(pendingRecoveryRestore) {
+        if (pendingRecoveryRestore != null) {
+            val (uri, name, size) = pendingRecoveryRestore
+            onConsumePendingRecoveryRestore()
+            viewModel.pickRestoreUri(activity, uri, name, size)
+        }
+    }
+
+    LaunchedEffect(prefs.blockScreenshots, isLocked, prefs.appLockEnabled) {
+        // Only apply FLAG_SECURE when the user explicitly enables "Block screenshots";
+        // applying FLAG_SECURE automatically on LockScreen blacks out virtual/streaming displays.
+        if (prefs.blockScreenshots) {
+            activity.window.setFlags(
+                WindowManager.LayoutParams.FLAG_SECURE,
+                WindowManager.LayoutParams.FLAG_SECURE
+            )
+        } else {
+            activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        // On API 33+, suppress Recents thumbnails only when blocking screenshots or actively locked.
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            val hideRecentsPreview = prefs.blockScreenshots || (isLocked && prefs.appLockEnabled)
+            runCatching { activity.setRecentsScreenshotEnabled(!hideRecentsPreview) }
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> viewModel.onAppBackgrounded()
+                Lifecycle.Event.ON_START -> viewModel.onAppResumed()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val activeCompany = companies.firstOrNull { it.id == prefs.activeCompanyId }
+        ?: companies.firstOrNull()
+
+    val hasRegisteredBusiness = prefs.onboardingCompleted && companies.isNotEmpty()
+
+    LaunchedEffect(prefs.themeMode) {
+        com.example.ui.theme.ThemePreferenceMirror.writeAndApply(app, prefs.themeMode)
+    }
+
+    val rootThemeMode = prefs.themeMode
+
+    VanijyaTheme(
+        themeMode = rootThemeMode,
+        reduceGlassEffects = prefs.reduceGlassEffects
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            if (!isCompaniesLoaded) {
+                PreparingAppScreen()
+            } else {
+                val screenStage = when {
+                    !hasRegisteredBusiness -> "ONBOARDING"
+                    isLocked && prefs.appLockEnabled -> "LOCK_SCREEN"
+                    else -> "DASHBOARD"
+                }
+
+                val onboardingRestoreState by viewModel.vbkRestoreUiState.collectAsStateWithLifecycle()
+                val reduceMotion = rememberReduceMotionEnabled()
+
+                Crossfade(
+                    targetState = screenStage,
+                    animationSpec = tween(durationMillis = if (reduceMotion) 0 else 220),
+                    label = "root_flow"
+                ) { stage ->
                     when (stage) {
-                        "DB_RECOVERY" -> com.example.feature.security.StartupDbRecoveryScreen(
-                            errorSummary = (startupVaultState as? StartupVaultState.Corrupted)?.summary.orEmpty(),
-                            restoreState = onboardingRestoreState,
-                            onPickRestoreUri = { uri, name, size ->
-                                viewModel.pickRestoreUri(this@MainActivity, uri, name, size)
-                            },
-                            onSubmitRestorePassword = { pwChars ->
-                                viewModel.submitRestorePassword(this@MainActivity, pwChars)
-                            },
-                            onExecuteRestore = { mode ->
-                                viewModel.executePreparedRestore(this@MainActivity, mode)
-                            },
-                            onCompletePostRestorePinSetup = { pin, enableBio, deleteSnap ->
-                                viewModel.completePostRestorePinSetup(pin, enableBio, deleteSnap)
-                                (application as VanijyaApp).verifyStartupVaultIntegrity()
-                            },
-                            onDismissRestoreFlow = { viewModel.dismissRestoreFlow() },
-                            onRetryStartupCheck = { (application as VanijyaApp).verifyStartupVaultIntegrity() },
-                            onConfirmResetVault = { (application as VanijyaApp).resetCorruptedVaultFileAndRecover() }
-                        )
-
                         "ONBOARDING" -> OnboardingScreen(
                             onCompleteOnboarding = { formData ->
                                 viewModel.completeOnboarding(formData)
@@ -176,15 +319,21 @@ class MainActivity : AppCompatActivity() {
                             onLanguageSelected = { lang ->
                                 viewModel.applyLanguage(lang)
                             },
+                            isSubmitting = isCompletingOnboarding,
+                            setupErrorMessage = onboardingError,
+                            onClearSetupError = { viewModel.clearOnboardingError() },
+                            onCompleteOnboardingWithOpId = { formData, opId ->
+                                viewModel.completeOnboarding(formData, opId)
+                            },
                             restoreState = onboardingRestoreState,
                             onPickRestoreUri = { uri, name, size ->
-                                viewModel.pickRestoreUri(this@MainActivity, uri, name, size)
+                                viewModel.pickRestoreUri(activity, uri, name, size)
                             },
                             onSubmitRestorePassword = { pwChars ->
-                                viewModel.submitRestorePassword(this@MainActivity, pwChars)
+                                viewModel.submitRestorePassword(activity, pwChars)
                             },
                             onExecuteRestore = { mode ->
-                                viewModel.executePreparedRestore(this@MainActivity, mode)
+                                viewModel.executePreparedRestore(activity, mode)
                             },
                             onCompletePostRestorePinSetup = { pin, enableBio, deleteSnap ->
                                 viewModel.completePostRestorePinSetup(pin, enableBio, deleteSnap)
@@ -192,9 +341,7 @@ class MainActivity : AppCompatActivity() {
                             onDismissRestoreFlow = {
                                 viewModel.dismissRestoreFlow()
                             },
-                            onOpenDashboardAfterRestore = {
-                                // completePostRestorePinSetup flips onboardingCompleted = true & unlocks vault
-                            }
+                            onOpenDashboardAfterRestore = {}
                         )
 
                         "LOCK_SCREEN" -> LockScreen(
@@ -210,15 +357,14 @@ class MainActivity : AppCompatActivity() {
                         )
 
                         else -> MainShellHost(
-                            activity = this@MainActivity,
+                            activity = activity,
                             viewModel = viewModel,
                             prefs = prefs,
                             companies = companies,
                             activeCompany = activeCompany,
                             pendingAlertRoute = pendingAlertRoute,
-                            onConsumePendingAlertRoute = { pendingAlertRoute = null }
+                            onConsumePendingAlertRoute = onConsumePendingAlertRoute
                         )
-                    }
                     }
                 }
             }
@@ -495,8 +641,7 @@ private fun MainShellHost(
             onRepairBalancesAndOrphans = { cb -> viewModel.repairBalancesAndOrphans(cb) },
             onRebuildSearchIndexes = { cb -> viewModel.rebuildSearchIndexes(cb) },
             onOptimizeDatabase = { cb -> viewModel.optimizeDatabase(cb) },
-            onLoadSampleBusiness = { cb -> viewModel.loadSampleBusiness(cb) },
-            onDeleteSampleBusiness = { cb -> viewModel.deleteSampleBusiness(cb) }
+            onDismissGettingStarted = { viewModel.dismissGettingStartedCard() }
         )
     )
 }

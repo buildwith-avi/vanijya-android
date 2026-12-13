@@ -748,13 +748,15 @@ fun RingChart(
 ) {
     val reduceMotion = rememberReduceMotionEnabled()
     val totalPaise = (cashAmount.paise + bankAmount.paise).coerceAtLeast(0L)
-    val targetCashShare = if (totalPaise == 0L) 0.55f else (cashAmount.paise.toFloat() / totalPaise.toFloat()).coerceIn(0.08f, 0.92f)
+    val hasBalances = totalPaise > 0L
+    val targetCashShare = if (!hasBalances) 0f else (cashAmount.paise.toFloat() / totalPaise.toFloat()).coerceIn(0f, 1f)
     val animatedCashShare by animateFloatAsState(
         targetValue = targetCashShare,
         animationSpec = if (reduceMotion) tween(0) else tween(durationMillis = 750, easing = FastOutSlowInEasing),
         label = "ring_cash_share"
     )
-    val cashPercent = if (totalPaise == 0L) 55 else ((cashAmount.paise * 100.0) / totalPaise.toDouble()).roundToLong().toInt()
+    val cashPercent = if (!hasBalances) 0 else ((cashAmount.paise.coerceAtLeast(0L) * 100.0) / totalPaise.toDouble()).roundToLong().toInt().coerceIn(0, 100)
+    val emptyTrackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
 
     Box(
         modifier = modifier
@@ -770,7 +772,7 @@ fun RingChart(
 
             // Track ring
             drawArc(
-                color = bankColor.copy(alpha = 0.25f),
+                color = if (hasBalances) bankColor.copy(alpha = 0.25f) else emptyTrackColor,
                 startAngle = 0f,
                 sweepAngle = 360f,
                 useCenter = false,
@@ -779,29 +781,32 @@ fun RingChart(
                 style = Stroke(width = strokePx, cap = StrokeCap.Round)
             )
 
-            // Bank share arc
-            val cashSweep = animatedCashShare * 336f
-            val bankSweep = (336f - cashSweep).coerceAtLeast(18f)
-            drawArc(
-                color = bankColor,
-                startAngle = -90f + cashSweep + 12f,
-                sweepAngle = bankSweep,
-                useCenter = false,
-                topLeft = topLeft,
-                size = arcSize,
-                style = Stroke(width = strokePx, cap = StrokeCap.Round)
-            )
-
-            // Cash share arc
-            drawArc(
-                color = cashColor,
-                startAngle = -90f,
-                sweepAngle = cashSweep,
-                useCenter = false,
-                topLeft = topLeft,
-                size = arcSize,
-                style = Stroke(width = strokePx, cap = StrokeCap.Round)
-            )
+            if (hasBalances) {
+                val cashSweep = (animatedCashShare * 336f).coerceIn(0f, 336f)
+                val bankSweep = (336f - cashSweep).coerceAtLeast(0f)
+                if (bankSweep > 1f) {
+                    drawArc(
+                        color = bankColor,
+                        startAngle = -90f + cashSweep + 12f,
+                        sweepAngle = bankSweep,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                    )
+                }
+                if (cashSweep > 1f) {
+                    drawArc(
+                        color = cashColor,
+                        startAngle = -90f,
+                        sweepAngle = cashSweep,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                    )
+                }
+            }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
@@ -810,7 +815,7 @@ fun RingChart(
                     fontWeight = FontWeight.Bold,
                     fontFeatureSettings = "tnum"
                 ),
-                color = cashColor
+                color = if (hasBalances) cashColor else MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
                 text = "Cash",

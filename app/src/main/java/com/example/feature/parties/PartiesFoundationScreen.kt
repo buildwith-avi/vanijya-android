@@ -165,70 +165,7 @@ fun PartiesFoundationScreen(
     val rolePerms = com.example.core.model.LocalRolePermissions.current
     val companyId = activeCompany?.id ?: "default_company"
 
-    // Fallback in-memory list when rendered standalone in unit tests without Room
-    val fallbackParties = remember {
-        val now = System.currentTimeMillis()
-        mutableStateListOf(
-            PartyEntity(
-                id = "1", companyId = companyId, name = "Apex Packaging Industries",
-                partyType = "SUPPLIER", phone = "9820112233", gstin = "27AAACA1234A1Z5",
-                pan = "AAACA1234A", stateCode = "27", stateName = "Maharashtra",
-                groupName = "FMCG & Raw Suppliers", openingBalancePaise = 24_600_00L,
-                isToCollect = false, currentBalancePaise = -24_600_00L, creditLimitPaise = 1_50_000_00L,
-                creditDays = 30, createdAt = now - 52 * 86_400_000L, updatedAt = now
-            ),
-            PartyEntity(
-                id = "2", companyId = companyId, name = "Hindustan Agro Supply Co.",
-                partyType = "SUPPLIER", phone = "9820445566", gstin = "27AABCH5678B1Z2",
-                pan = "AABCH5678B", stateCode = "27", stateName = "Maharashtra",
-                groupName = "FMCG & Raw Suppliers", openingBalancePaise = 51_000_00L,
-                isToCollect = false, currentBalancePaise = -51_000_00L, creditLimitPaise = 2_00_000_00L,
-                creditDays = 45, createdAt = now - 22 * 86_400_000L, updatedAt = now
-            ),
-            PartyEntity(
-                id = "3", companyId = companyId, name = "Kaveri Supermart",
-                partyType = "CUSTOMER", phone = "9811223344", gstin = "27AADCK9012C1Z9",
-                pan = "AADCK9012C", stateCode = "27", stateName = "Maharashtra",
-                groupName = "Retail Customers", openingBalancePaise = 18_900_00L,
-                isToCollect = true, currentBalancePaise = 18_900_00L, creditLimitPaise = 50_000_00L,
-                creditDays = 15, createdAt = now - 98 * 86_400_000L, updatedAt = now
-            ),
-            PartyEntity(
-                id = "4", companyId = companyId, name = "Mehta Kirana & Traders",
-                partyType = "CUSTOMER", phone = "9876501234", gstin = "27AAPFM3456D1Z9",
-                pan = "AAPFM3456D", stateCode = "27", stateName = "Maharashtra",
-                groupName = "Wholesale Buyers", openingBalancePaise = 64_500_00L,
-                isToCollect = true, currentBalancePaise = 64_500_00L, creditLimitPaise = 75_000_00L,
-                creditDays = 15, createdAt = now - 18 * 86_400_000L, updatedAt = now
-            ),
-            PartyEntity(
-                id = "5", companyId = companyId, name = "Narmada Logistics",
-                partyType = "SUPPLIER", phone = "9898776655", gstin = "24AABCN7890E1Z4",
-                pan = "AABCN7890E", stateCode = "24", stateName = "Gujarat",
-                groupName = "Transport & Logistics", openingBalancePaise = 11_900_00L,
-                isToCollect = false, currentBalancePaise = -11_900_00L, creditLimitPaise = 1_00_000_00L,
-                creditDays = 15, createdAt = now - 12 * 86_400_000L, updatedAt = now
-            ),
-            PartyEntity(
-                id = "6", companyId = companyId, name = "Patel Hardware Mart",
-                partyType = "BOTH", phone = "9765432109", gstin = "27AAJFP4321F1Z8",
-                pan = "AAJFP4321F", stateCode = "27", stateName = "Maharashtra",
-                groupName = "Retail Customers", openingBalancePaise = 28_200_00L,
-                isToCollect = true, currentBalancePaise = 28_200_00L, creditLimitPaise = 50_000_00L,
-                creditDays = 30, createdAt = now - 72 * 86_400_000L, updatedAt = now
-            ),
-            PartyEntity(
-                id = "7", companyId = companyId, name = "Shree Balaji Distributors",
-                partyType = "CUSTOMER", phone = "9823098765", gstin = "27AABCS9876G1Z3",
-                pan = "AABCS9876G", stateCode = "27", stateName = "Maharashtra",
-                groupName = "Wholesale Buyers", openingBalancePaise = 42_800_00L,
-                isToCollect = true, currentBalancePaise = 42_800_00L, creditLimitPaise = 40_000_00L,
-                creditDays = 30, createdAt = now - 45 * 86_400_000L, updatedAt = now
-            )
-        )
-    }
-
-    val effectiveParties = if (partiesList.isNotEmpty()) partiesList else fallbackParties
+    val effectiveParties = partiesList
 
     val tabs = remember { listOf("Customers", "Suppliers", "All") }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
@@ -678,8 +615,7 @@ fun PartiesFoundationScreen(
                                         if (selectedPartyIds.isNotEmpty()) {
                                             val toDelete = selectedPartyIds.toList()
                                             onDeleteParties(toDelete)
-                                            fallbackParties.removeAll { it.id in toDelete }
-                                            actionFeedback = "✓ Archived ${toDelete.size} selected party record(s)"
+                                            actionFeedback = "Archived ${toDelete.size} selected party record(s)"
                                             selectedPartyIds.clear()
                                             isMultiSelectMode = false
                                         }
@@ -1010,15 +946,23 @@ fun PartiesFoundationScreen(
         val partyId = remember(existing) { existing?.id ?: UUID.randomUUID().toString() }
 
         var nameDraft by rememberSaveable(existing) { mutableStateOf(existing?.name ?: "") }
-        var partyTypeDraft by rememberSaveable(existing) { mutableStateOf(existing?.partyType ?: "CUSTOMER") }
+        var partyTypeDraft by rememberSaveable(existing) { mutableStateOf(existing?.partyType ?: "") }
         var phoneDraft by rememberSaveable(existing) { mutableStateOf(existing?.phone ?: "") }
         var altPhoneDraft by rememberSaveable(existing) { mutableStateOf(existing?.altPhone ?: "") }
         var emailDraft by rememberSaveable(existing) { mutableStateOf(existing?.email ?: "") }
         var gstinDraft by rememberSaveable(existing) { mutableStateOf(existing?.gstin ?: "") }
         var panDraft by rememberSaveable(existing) { mutableStateOf(existing?.pan ?: "") }
-        var stateCodeDraft by rememberSaveable(existing) { mutableStateOf(existing?.stateCode ?: "27") }
-        var stateNameDraft by rememberSaveable(existing) { mutableStateOf(existing?.stateName ?: "Maharashtra") }
-        var groupNameDraft by rememberSaveable(existing) { mutableStateOf(existing?.groupName ?: "Wholesale Buyers") }
+        var stateCodeDraft by rememberSaveable(existing) { mutableStateOf(existing?.stateCode.orEmpty()) }
+        var stateNameDraft by rememberSaveable(existing) { mutableStateOf(existing?.stateName.orEmpty()) }
+        var shippingStateCodeDraft by rememberSaveable(existing) {
+            val ship = partyAddresses.firstOrNull { it.partyId == existing?.id && it.addressType == "SHIPPING" }
+            mutableStateOf(ship?.stateCode.orEmpty())
+        }
+        var shippingStateNameDraft by rememberSaveable(existing) {
+            val ship = partyAddresses.firstOrNull { it.partyId == existing?.id && it.addressType == "SHIPPING" }
+            mutableStateOf(ship?.stateName.orEmpty())
+        }
+        var groupNameDraft by rememberSaveable(existing) { mutableStateOf(existing?.groupName.orEmpty()) }
         var openingBalanceDraft by rememberSaveable(existing) {
             mutableStateOf(
                 if (existing != null && existing.openingBalancePaise > 0L) (existing.openingBalancePaise / 100L).toString() else ""
@@ -1027,7 +971,7 @@ fun PartiesFoundationScreen(
         var isToCollectDraft by rememberSaveable(existing) { mutableStateOf(existing?.isToCollect ?: true) }
         var creditLimitDraft by rememberSaveable(existing) {
             mutableStateOf(
-                if (existing != null && existing.creditLimitPaise > 0L) (existing.creditLimitPaise / 100L).toString() else "50000"
+                if (existing != null && existing.creditLimitPaise > 0L) (existing.creditLimitPaise / 100L).toString() else ""
             )
         }
         var creditDaysDraft by rememberSaveable(existing) { mutableStateOf((existing?.creditDays ?: 30).toString()) }
@@ -1042,15 +986,15 @@ fun PartiesFoundationScreen(
         }
         var cityDraft by rememberSaveable(existing) {
             val bill = partyAddresses.firstOrNull { it.partyId == existing?.id }
-            mutableStateOf(bill?.city ?: "Pune")
+            mutableStateOf(bill?.city.orEmpty())
         }
         var pincodeDraft by rememberSaveable(existing) {
             val bill = partyAddresses.firstOrNull { it.partyId == existing?.id }
-            mutableStateOf(bill?.pincode ?: "411001")
+            mutableStateOf(bill?.pincode.orEmpty())
         }
         var customFieldKeyDraft by rememberSaveable(existing) {
             val cf = partyCustomFields.firstOrNull { it.partyId == existing?.id }
-            mutableStateOf(cf?.fieldKey ?: "FSSAI / Drug License")
+            mutableStateOf(cf?.fieldKey.orEmpty())
         }
         var customFieldValDraft by rememberSaveable(existing) {
             val cf = partyCustomFields.firstOrNull { it.partyId == existing?.id }
@@ -1079,10 +1023,14 @@ fun PartiesFoundationScreen(
                 VanijyaButton(
                     text = "Save Party",
                     onClick = {
-                        if (nameDraft.isBlank()) {
+                        if (partyTypeDraft.isBlank()) {
+                            formError = "Select party type (Customer, Supplier, or Both)"
+                        } else if (nameDraft.isBlank()) {
                             formError = "Party / Firm Name is required"
                         } else if (gstinFormatCheck is Validators.ValidationResult.Invalid) {
                             formError = gstinFormatCheck.reason
+                        } else if (gstinDraft.isNotBlank() && Validators.hasGstinStateMismatch(gstinDraft, stateCodeDraft)) {
+                            formError = "State does not match GSTIN"
                         } else {
                             val now = System.currentTimeMillis()
                             val openingMoney = runCatching { Money.parseInput(openingBalanceDraft) }.getOrDefault(Money.ZERO)
@@ -1094,14 +1042,14 @@ fun PartiesFoundationScreen(
                                 companyId = companyId,
                                 name = nameDraft.trim(),
                                 partyType = partyTypeDraft,
-                                phone = phoneDraft.ifBlank { "9800000000" },
-                                altPhone = altPhoneDraft,
+                                phone = phoneDraft.trim(),
+                                altPhone = altPhoneDraft.trim(),
                                 email = emailDraft.trim(),
                                 gstin = gstinDraft.trim().uppercase(),
                                 pan = panDraft.trim().uppercase(),
                                 stateCode = stateCodeDraft,
-                                stateName = stateNameDraft,
-                                groupId = "${companyId}_grp_${groupNameDraft.lowercase().take(6)}",
+                                stateName = stateNameDraft.ifBlank { Validators.stateNameForCode(stateCodeDraft) },
+                                groupId = if (groupNameDraft.isNotBlank()) "${companyId}_grp_${groupNameDraft.lowercase().take(6)}" else "",
                                 groupName = groupNameDraft,
                                 openingBalancePaise = openingMoney.paise,
                                 isToCollect = isToCollectDraft,
@@ -1137,7 +1085,7 @@ fun PartiesFoundationScreen(
                                         )
                                     )
                                 }
-                                if (shippingAddressDraft.isNotBlank()) {
+                                if (shippingAddressDraft.isNotBlank() || shippingStateCodeDraft.isNotBlank()) {
                                     add(
                                         PartyAddressEntity(
                                             id = "${partyId}_ship",
@@ -1147,8 +1095,8 @@ fun PartiesFoundationScreen(
                                             label = "Shipping Gate",
                                             line1 = shippingAddressDraft.trim(),
                                             city = cityDraft.trim(),
-                                            stateCode = stateCodeDraft,
-                                            stateName = stateNameDraft,
+                                            stateCode = shippingStateCodeDraft.ifBlank { stateCodeDraft },
+                                            stateName = shippingStateNameDraft.ifBlank { stateNameDraft },
                                             pincode = pincodeDraft.trim(),
                                             isDefault = false,
                                             createdAt = now,
@@ -1173,9 +1121,7 @@ fun PartiesFoundationScreen(
                             } else emptyList()
 
                             onSaveParty(newParty, addrList, customFields)
-                            val idx = fallbackParties.indexOfFirst { it.id == newParty.id }
-                            if (idx >= 0) fallbackParties[idx] = newParty else fallbackParties.add(newParty)
-                            actionFeedback = "✓ Saved party master '${newParty.name}'"
+                            actionFeedback = "Saved party '${newParty.name}'"
                             showPartyFormSheet = false
                         }
                     },
@@ -1185,7 +1131,24 @@ fun PartiesFoundationScreen(
                 )
             }
         ) {
-            // Party Type: CUSTOMER / SUPPLIER / BOTH
+            // Party Type: CUSTOMER / SUPPLIER / BOTH (starts blank for new parties)
+            Text(
+                text = if (partyTypeDraft.isBlank()) "Select party type *" else "Party Type *",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = if (formError?.contains("party type", ignoreCase = true) == true) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                }
+            )
+            if (formError != null) {
+                Text(
+                    text = formError!!,
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("party_form_error_text")
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(
                     "CUSTOMER" to "Customer (To Collect)",
@@ -1197,9 +1160,11 @@ fun PartiesFoundationScreen(
                         onClick = {
                             partyTypeDraft = code
                             isToCollectDraft = code != "SUPPLIER"
+                            formError = null
                         },
                         label = { Text(label) },
-                        colors = vanijyaFilterChipColors()
+                        colors = vanijyaFilterChipColors(),
+                        modifier = Modifier.testTag("party_type_$code")
                     )
                 }
             }
@@ -1250,23 +1215,26 @@ fun PartiesFoundationScreen(
                     val upper = raw.uppercase().take(15)
                     gstinDraft = upper
                     Validators.extractPanFromGstin(upper)?.let { panDraft = it }
-                    Validators.extractStateFromGstin(upper)?.let { st ->
-                        stateCodeDraft = st.code
-                        stateNameDraft = st.name
+                    if (upper.length == 15 && Validators.validateGstin(upper, verifyChecksumStrictly = false) is Validators.ValidationResult.Valid) {
+                        Validators.extractStateFromGstin(upper)?.let { st ->
+                            stateCodeDraft = st.code
+                            stateNameDraft = st.name
+                        }
                     }
                 },
                 label = { Text("GSTIN (Optional)") },
-                placeholder = { Text("27AAPFU0939F1ZV") },
+                placeholder = { Text("Enter 15-character GSTIN") },
                 singleLine = true,
                 isError = gstinFormatCheck is Validators.ValidationResult.Invalid,
                 supportingText = {
+                    val extracted = Validators.extractStateFromGstin(gstinDraft)
                     when {
                         gstinFormatCheck is Validators.ValidationResult.Invalid ->
                             Text(gstinFormatCheck.reason, color = CoralError)
                         gstinDraft.length == 15 && gstinStrictChecksum is Validators.ValidationResult.Valid ->
-                            Text("✓ Valid GSTIN + Checksum • State: $stateCodeDraft ($stateNameDraft) • PAN: $panDraft", color = EmeraldPrimary)
+                            Text("✓ Valid GSTIN + Checksum • ${extracted?.name.orEmpty()} (${extracted?.code.orEmpty()}) • PAN: $panDraft", color = EmeraldPrimary)
                         gstinDraft.length == 15 && gstinStrictChecksum is Validators.ValidationResult.Invalid ->
-                            Text("✓ State: $stateCodeDraft ($stateNameDraft) • Note: ${gstinStrictChecksum.reason}", color = GoldPrimary)
+                            Text("✓ ${extracted?.name.orEmpty()} (${extracted?.code.orEmpty()}) • Note: ${gstinStrictChecksum.reason}", color = GoldPrimary)
                         else ->
                             Text("Auto-detects State Code & 10-char PAN offline", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -1278,28 +1246,30 @@ fun PartiesFoundationScreen(
                     .testTag("party_form_gstin_input")
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedTextField(
-                    value = panDraft,
-                    onValueChange = { panDraft = it.uppercase().take(10) },
-                    label = { Text("PAN") },
-                    singleLine = true,
-                    colors = vanijyaTextFieldColors(),
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = "$stateCodeDraft - $stateNameDraft",
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("Detected State") },
-                    singleLine = true,
-                    colors = vanijyaTextFieldColors(),
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            OutlinedTextField(
+                value = panDraft,
+                onValueChange = { panDraft = it.uppercase().take(10) },
+                label = { Text("PAN") },
+                singleLine = true,
+                colors = vanijyaTextFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            com.example.core.designsystem.StatePickerField(
+                stateCode = stateCodeDraft,
+                stateName = stateNameDraft,
+                onStateSelected = { code, name ->
+                    stateCodeDraft = code
+                    stateNameDraft = name
+                    formError = null
+                },
+                label = "Billing State",
+                placeholder = "Select state",
+                gstinForMismatchCheck = gstinDraft,
+                includeOtherTerritory = true,
+                includeOtherCountry = true,
+                testTagPrefix = "party_billing_state"
+            )
 
             // Opening Balance (To Collect / To Pay) + Credit Limit + Credit Days
             Row(
@@ -1407,6 +1377,20 @@ fun PartiesFoundationScreen(
                 singleLine = true,
                 colors = vanijyaTextFieldColors(),
                 modifier = Modifier.fillMaxWidth()
+            )
+            com.example.core.designsystem.StatePickerField(
+                stateCode = shippingStateCodeDraft,
+                stateName = shippingStateNameDraft,
+                onStateSelected = { code, name ->
+                    shippingStateCodeDraft = code
+                    shippingStateNameDraft = name
+                },
+                label = "Shipping State (Optional)",
+                placeholder = "Select state",
+                supportingText = "Leave blank if same as billing state",
+                includeOtherTerritory = true,
+                includeOtherCountry = true,
+                testTagPrefix = "party_shipping_state"
             )
 
             Row(
@@ -1966,8 +1950,8 @@ fun PartiesFoundationScreen(
     if (activeReminderParty != null) {
         val party = activeReminderParty!!
         var style by remember { mutableStateOf("GENTLE") }
-        val firmName = activeCompany?.businessName?.ifBlank { "Shree Ganesh Enterprises" } ?: "Shree Ganesh Enterprises"
-        val upiId = activeCompany?.upiId?.ifBlank { "ganeshtraders@okicici" } ?: "ganeshtraders@okicici"
+        val firmName = activeCompany?.businessName?.ifBlank { "Your business" } ?: "Your business"
+        val upiId = activeCompany?.upiId?.trim().orEmpty()
         val previewText = remember(party, style, firmName, upiId) {
             PartyLedgerCalculator.buildPaymentReminderMessage(party, firmName, upiId, style)
         }
@@ -2218,17 +2202,10 @@ fun PartiesFoundationScreen(
     // SHEET 6: IMPORT FROM PHONE CONTACTS (OPTIONAL PERMISSION + PREVIEW)
     // ========================================================================
     if (showContactsImportSheet) {
-        val sampleContacts = remember {
-            listOf(
-                Triple("Rajeshwari Super Bazar", "9822011223", "Retail Customers"),
-                Triple("Omkar Electricals & Hardware", "9823155667", "Wholesale Buyers"),
-                Triple("Sahyadri Dairy & Cold Chain", "9764099887", "FMCG & Raw Suppliers")
-            )
-        }
         GlassSheet(
             onDismissRequest = { showContactsImportSheet = false },
             title = "Import Parties from Phone Contacts",
-            subtitle = "Uses optional READ_CONTACTS permission or quick address-book import"
+            subtitle = "Pick a contact from your phone's address book. Vanijya only reads the contact you choose."
         ) {
             VanijyaButton(
                 text = "Open System Contact Picker",
@@ -2239,72 +2216,11 @@ fun PartiesFoundationScreen(
                 },
                 modifier = Modifier.fillMaxWidth()
             )
-
             Text(
-                text = "Detected Device Business Contacts Preview",
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface
+                text = "Contacts stay on your device and are never uploaded.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-
-            sampleContacts.forEach { (cName, cPhone, cGroup) ->
-                GlassCardFlat(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 16.dp,
-                    contentPadding = PaddingValues(12.dp),
-                    onClick = {
-                        val now = System.currentTimeMillis()
-                        val p = PartyEntity(
-                            id = UUID.randomUUID().toString(),
-                            companyId = companyId,
-                            name = cName,
-                            partyType = if (cGroup.contains("Supplier")) "SUPPLIER" else "CUSTOMER",
-                            phone = cPhone,
-                            groupName = cGroup,
-                            createdAt = now,
-                            updatedAt = now
-                        )
-                        onSaveParty(p, emptyList(), emptyList())
-                        fallbackParties.add(p)
-                        actionFeedback = "✓ Imported '$cName' ($cPhone) from contacts"
-                        showContactsImportSheet = false
-                    }
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = cName,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "$cPhone • $cGroup",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = null,
-                                tint = EmeraldPrimary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = "Import",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = EmeraldPrimary
-                            )
-                        }
-                    }
-                }
-            }
         }
     }
 }

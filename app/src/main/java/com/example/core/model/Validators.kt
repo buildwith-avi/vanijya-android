@@ -51,7 +51,47 @@ object Validators {
         IndianState("38", "Ladakh")
     )
 
+    val OTHER_TERRITORY = IndianState("97", "Other Territory")
+    val OTHER_COUNTRY = IndianState("96", "Other Country (Export)")
+
     val indianStateMap: Map<String, String> = indianStates.associate { it.code to it.name }
+
+    val extendedStateMap: Map<String, String> = (indianStates + listOf(OTHER_TERRITORY, OTHER_COUNTRY))
+        .associate { it.code to it.name }
+
+    fun statePickerOptions(
+        includeOtherTerritory: Boolean = false,
+        includeOtherCountry: Boolean = false
+    ): List<IndianState> = buildList {
+        addAll(indianStates)
+        if (includeOtherTerritory) add(OTHER_TERRITORY)
+        if (includeOtherCountry) add(OTHER_COUNTRY)
+    }
+
+    fun stateNameForCode(code: String): String {
+        val clean = code.trim()
+        if (clean.isEmpty()) return ""
+        return extendedStateMap[clean].orEmpty()
+    }
+
+    fun formatStateDisplay(code: String, name: String = stateNameForCode(code)): String {
+        val cleanCode = code.trim()
+        val cleanName = name.trim().ifBlank { stateNameForCode(cleanCode) }
+        return when {
+            cleanName.isNotEmpty() && cleanCode.isNotEmpty() -> "$cleanName ($cleanCode)"
+            cleanName.isNotEmpty() -> cleanName
+            cleanCode.isNotEmpty() -> cleanCode
+            else -> ""
+        }
+    }
+
+    fun hasGstinStateMismatch(gstin: String, stateCode: String): Boolean {
+        val upper = gstin.trim().uppercase()
+        val cleanState = stateCode.trim()
+        if (upper.length < 2 || cleanState.isEmpty()) return false
+        val gstinState = extractStateFromGstin(upper) ?: return false
+        return gstinState.code != cleanState
+    }
 
     sealed class ValidationResult {
         data object Valid : ValidationResult()
@@ -75,7 +115,7 @@ object Validators {
             return ValidationResult.Invalid("Invalid 2-digit GST state code: $stateCode")
         }
         if (!GSTIN_REGEX.matches(gstin)) {
-            return ValidationResult.Invalid("Invalid format. Expected: 27AAPFU0939F1ZV")
+            return ValidationResult.Invalid("Invalid format. Expected 15-char GSTIN (2-digit state + 10-char PAN + 1Z + checksum)")
         }
         if (verifyChecksumStrictly) {
             val expectedCheck = computeGstinCheckDigit(gstin.substring(0, 14))

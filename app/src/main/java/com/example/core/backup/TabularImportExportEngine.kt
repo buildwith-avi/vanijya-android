@@ -711,35 +711,16 @@ object TabularImportExportEngine {
         val dir = File(context.filesDir, "vbk_share/templates").apply { mkdirs() }
         val specs = fieldSpecsFor(domain)
         val headers = specs.map { it.label }
-        val sampleRows: List<List<Any>> = when (domain) {
-            ImportDataDomain.PARTIES -> listOf(
-                listOf("Deccan Hardware Traders", "CUSTOMER", "9820112233", "accounts@deccan.in", "27AABCD1234E1Z5", "AABCD1234E", "Maharashtra", "15000.00", "To Collect", 30),
-                listOf("Sahyadri Wholesale", "SUPPLIER", "9811223344", "billing@sahyadri.in", "27AABCS5678F1Z2", "AABCS5678F", "Maharashtra", "8500.00", "To Pay", 15)
-            )
-            ImportDataDomain.ITEMS -> listOf(
-                listOf("LED Bulb 12W", "LED-12W", "9405", "Electricals", "PCS", "180.00", "120.00", "220.00", "18", 50, 10),
-                listOf("Copper Wire Roll 90m", "CWR-90", "8544", "Cables", "ROLL", "1450.00", "1100.00", "1600.00", "18", 25, 5)
-            )
-            ImportDataDomain.OPENING_STOCK_BALANCES -> listOf(
-                listOf("ITEM_STOCK", "LED Bulb 12W", 50, "120.00", "ASSET", "STOCK"),
-                listOf("PARTY_BALANCE", "Deccan Hardware Traders", 0, "15000.00", "TO_COLLECT", "DEBTORS"),
-                listOf("ACCOUNT_HEAD", "Opening Cash in Hand", 0, "45000.00", "ASSET", "CASH")
-            )
-            ImportDataDomain.EMPLOYEES -> listOf(
-                listOf("Suresh Patil", "EMP-01", "9876501234", "suresh@company.in", "Sales", "Senior Executive", "MONTHLY", "22000.00", "ABCDE1234F"),
-                listOf("Meena Kulkarni", "EMP-02", "9876505678", "meena@company.in", "Accounts", "Accountant", "MONTHLY", "28000.00", "FGHIJ5678K")
-            )
-        }
         val ext = if (format == TabularFileFormat.EXCEL) "xlsx" else "csv"
         val mime = if (format == TabularFileFormat.EXCEL) TabularFileFormat.EXCEL.mimeType else TabularFileFormat.CSV.mimeType
         val fileName = "Vanijya_Template_${domain.fileSlug}.$ext"
         val outFile = File(dir, fileName)
         if (format == TabularFileFormat.EXCEL) {
-            StreamingTabularFileWriter.writeXlsxStreaming(outFile, domain.label, headers, sampleRows.size, { sampleRows[it] })
+            StreamingTabularFileWriter.writeXlsxStreaming(outFile, domain.label, headers, 0, { emptyList() })
         } else {
-            StreamingTabularFileWriter.writeCsvStreaming(outFile, headers, sampleRows.size, { sampleRows[it].map(Any::toString) })
+            StreamingTabularFileWriter.writeCsvStreaming(outFile, headers, 0, { emptyList() })
         }
-        return ExportFileResult(outFile, fileName, mime, sampleRows.size)
+        return ExportFileResult(outFile, fileName, mime, 0)
     }
 
     fun autoMapColumns(domain: ImportDataDomain, headers: List<String>): Map<String, Int> {
@@ -961,7 +942,7 @@ object TabularImportExportEngine {
                                 email = v["email"].orEmpty(),
                                 gstin = v["gstin"].orEmpty().uppercase(Locale.US),
                                 pan = v["pan"].orEmpty().uppercase(Locale.US),
-                                stateName = v["stateName"].orEmpty().ifBlank { "Maharashtra" },
+                                stateName = v["stateName"].orEmpty(),
                                 openingBalancePaise = balPaise,
                                 isToCollect = isToCollect,
                                 currentBalancePaise = signedBal,

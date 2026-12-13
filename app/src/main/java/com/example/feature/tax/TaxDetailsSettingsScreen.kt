@@ -93,6 +93,9 @@ fun TaxDetailsSettingsScreen(
     }
     val lawContext = remember(selectedFy) { TaxLawVersionResolver.resolveContext(selectedFy) }
 
+    val hasSavedTaxSetting = remember(props.taxSettings) {
+        props.taxSettings.any { !it.isDeleted }
+    }
     val existingSetting = remember(props.taxSettings, selectedFy, props.activeCompany) {
         props.taxSettings.firstOrNull { !it.isDeleted && it.fyCode == selectedFy }
             ?: props.taxSettings.firstOrNull { !it.isDeleted }?.copy(
@@ -104,9 +107,13 @@ fun TaxDetailsSettingsScreen(
     }
 
     var pan by remember(existingSetting.id, existingSetting.updatedAt) { mutableStateOf(existingSetting.pan) }
-    var constitution by remember(existingSetting.id, existingSetting.updatedAt) { mutableStateOf(existingSetting.constitution) }
+    var constitution by remember(existingSetting.id, existingSetting.updatedAt, hasSavedTaxSetting) {
+        mutableStateOf(if (hasSavedTaxSetting) existingSetting.constitution else "")
+    }
     var taxRegime by remember(existingSetting.id, existingSetting.updatedAt) { mutableStateOf(existingSetting.taxRegime) }
-    var natureOfBusiness by remember(existingSetting.id, existingSetting.updatedAt) { mutableStateOf(existingSetting.natureOfBusiness) }
+    var natureOfBusiness by remember(existingSetting.id, existingSetting.updatedAt, hasSavedTaxSetting) {
+        mutableStateOf(if (hasSavedTaxSetting) existingSetting.natureOfBusiness else "")
+    }
     var presumptiveEnabled by remember(existingSetting.id, existingSetting.updatedAt) { mutableStateOf(existingSetting.presumptiveEnabled) }
     var includeGstInTurnover by remember(existingSetting.id, existingSetting.updatedAt) { mutableStateOf(existingSetting.includeGstInTurnover) }
     var useTaxDeprInPnl by remember(existingSetting.id, existingSetting.updatedAt) { mutableStateOf(existingSetting.useTaxDepreciationInPnl) }
@@ -143,9 +150,13 @@ fun TaxDetailsSettingsScreen(
         props.tdsSections.ifEmpty { Step7B2Constants.defaultTdsSections(companyId) }
     }
     val taxSlabs = remember(props.taxSlabs, companyId, constitution, taxRegime, lawContext.lawVersion) {
-        val source = props.taxSlabs.ifEmpty { Step7B2Constants.defaultTaxSlabs(companyId) }
-        source.filter { !it.isDeleted && it.constitution == constitution && it.regime == taxRegime && it.lawVersion == lawContext.lawVersion }
-            .sortedBy { it.slabOrder }
+        if (constitution.isBlank()) {
+            emptyList()
+        } else {
+            val source = props.taxSlabs.ifEmpty { Step7B2Constants.defaultTaxSlabs(companyId) }
+            source.filter { !it.isDeleted && it.constitution == constitution && it.regime == taxRegime && it.lawVersion == lawContext.lawVersion }
+                .sortedBy { it.slabOrder }
+        }
     }
     val instalments = remember(props.taxInstalmentDates, companyId) {
         props.taxInstalmentDates.ifEmpty { Step7B2Constants.defaultTaxInstalmentDates(companyId) }
@@ -234,10 +245,11 @@ fun TaxDetailsSettingsScreen(
                             FilterDropdownChip(
                                 spec = FilterSpec(
                                     key = "tax_constitution",
-                                    label = Step7B2Constants.constitutionOptions.firstOrNull { it.first == constitution }?.second ?: constitution,
+                                    label = Step7B2Constants.constitutionOptions.firstOrNull { it.first == constitution }?.second
+                                        ?: "Select constitution",
                                     options = Step7B2Constants.constitutionOptions.map { FilterOption(it.first, it.second) },
-                                    selectedIds = setOf(constitution),
-                                    defaultOptionId = constitution,
+                                    selectedIds = if (constitution.isBlank()) emptySet() else setOf(constitution),
+                                    defaultOptionId = "",
                                     testTag = "tax_constitution_picker"
                                 ),
                                 onSelectionChange = { ids ->
@@ -266,10 +278,11 @@ fun TaxDetailsSettingsScreen(
                         FilterDropdownChip(
                             spec = FilterSpec(
                                 key = "tax_nature",
-                                label = Step7B2Constants.natureOfBusinessOptions.firstOrNull { it.first == natureOfBusiness }?.second ?: natureOfBusiness,
+                                label = Step7B2Constants.natureOfBusinessOptions.firstOrNull { it.first == natureOfBusiness }?.second
+                                    ?: "Select nature of business",
                                 options = Step7B2Constants.natureOfBusinessOptions.map { FilterOption(it.first, it.second) },
-                                selectedIds = setOf(natureOfBusiness),
-                                defaultOptionId = natureOfBusiness,
+                                selectedIds = if (natureOfBusiness.isBlank()) emptySet() else setOf(natureOfBusiness),
+                                defaultOptionId = "",
                                 testTag = "tax_nature_picker"
                             ),
                             onSelectionChange = { ids -> ids.firstOrNull()?.let { natureOfBusiness = it } }
@@ -584,6 +597,14 @@ fun TaxDetailsSettingsScreen(
                 onPrimaryClick = {
                     if (pan.isNotBlank() && !PanValidator.validate(pan).isValid) {
                         snackbar.showError("Enter a valid 10-character PAN (e.g., ABCDE1234F)")
+                        return@TaxBottomBar
+                    }
+                    if (constitution.isBlank()) {
+                        snackbar.showError("Select entity constitution")
+                        return@TaxBottomBar
+                    }
+                    if (natureOfBusiness.isBlank()) {
+                        snackbar.showError("Select nature of business")
                         return@TaxBottomBar
                     }
                     val updated = existingSetting.copy(

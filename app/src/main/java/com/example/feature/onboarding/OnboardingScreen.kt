@@ -97,6 +97,7 @@ import com.example.core.database.ThemeMode
 import com.example.core.designsystem.GlassBackgroundBox
 import com.example.core.designsystem.GlassCard
 import com.example.core.designsystem.VanijyaButton
+import com.example.core.designsystem.StatePickerField
 import com.example.core.designsystem.VanijyaVectorLogoMark
 import com.example.core.designsystem.VanijyaWordmark
 import com.example.core.designsystem.vanijyaFilterChipColors
@@ -113,6 +114,7 @@ import com.example.ui.theme.PurchaseBlue
 import com.example.ui.theme.VanijyaTheme
 import com.example.ui.theme.BrandOnDarkSurface
 import com.example.ui.theme.VioletPrimary
+import kotlinx.coroutines.launch
 
 data class OnboardingFormData(
     val languageCode: String = "en",
@@ -124,19 +126,19 @@ data class OnboardingFormData(
     val email: String = "",
     val gstin: String = "",
     val pan: String = "",
-    val stateCode: String = "27",
-    val stateName: String = "Maharashtra",
-    val businessType: String = "Retail & Wholesale",
+    val stateCode: String = "",
+    val stateName: String = "",
+    val businessType: String = "",
     val fyStartMonth: Int = 4,
     val signatureUri: String = "",
     val upiId: String = "",
     val bankName: String = "",
     val bankAccountNo: String = "",
     val bankIfsc: String = "",
-    val gstMode: String = "REGULAR_GST",
-    val ownerPin: String = "123456",
-    val biometricEnabled: Boolean = true,
-    val appLockEnabled: Boolean = true
+    val gstMode: String = "",
+    val ownerPin: String = "",
+    val biometricEnabled: Boolean = false,
+    val appLockEnabled: Boolean = false
 )
 
 enum class OnboardingFlowStage {
@@ -152,6 +154,10 @@ fun OnboardingScreen(
     onLanguageSelected: (String) -> Unit,
     initialStage: OnboardingFlowStage = OnboardingFlowStage.WELCOME,
     initialStep: Int = 0,
+    isSubmitting: Boolean = false,
+    setupErrorMessage: String? = null,
+    onClearSetupError: () -> Unit = {},
+    onCompleteOnboardingWithOpId: ((OnboardingFormData, String) -> Unit)? = null,
     restoreState: VbkRestoreUiState = VbkRestoreUiState(),
     onPickRestoreUri: (Uri, String, Long) -> Unit = { _, _, _ -> },
     onSubmitRestorePassword: (CharArray) -> Unit = {},
@@ -161,36 +167,134 @@ fun OnboardingScreen(
     onOpenDashboardAfterRestore: () -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val draftKey = "onboarding_setup_draft_v1"
+    val restoredDraft = remember {
+        runCatching {
+            val raw = com.example.core.diagnostics.DraftPersistenceStore.loadDraft(context, draftKey)
+            if (!raw.isNullOrBlank()) org.json.JSONObject(raw) else null
+        }.getOrNull()
+    }
+
     // Always open in Light Glassmorphism theme on first run regardless of the phone's system theme.
     // The user can optionally toggle Light/Dark via the top-corner button on the welcome screen.
-    var isDarkOverride by rememberSaveable { mutableStateOf(false) }
-    var stage by rememberSaveable { mutableStateOf(initialStage) }
-    var currentStep by rememberSaveable { mutableIntStateOf(initialStep) }
+    var isDarkOverride by rememberSaveable { mutableStateOf(restoredDraft?.optBoolean("isDarkOverride", false) ?: false) }
+    var stage by rememberSaveable {
+        mutableStateOf(
+            restoredDraft?.optString("stage")?.let { s ->
+                runCatching { OnboardingFlowStage.valueOf(s) }.getOrNull()
+            } ?: initialStage
+        )
+    }
+    var currentStep by rememberSaveable { mutableIntStateOf(restoredDraft?.optInt("currentStep", initialStep) ?: initialStep) }
+    val setupOperationId = rememberSaveable { java.util.UUID.randomUUID().toString() }
 
-    var languageCode by rememberSaveable { mutableStateOf("en") }
-    var businessName by rememberSaveable { mutableStateOf("Shree Ganesh Enterprises") }
-    var legalName by rememberSaveable { mutableStateOf("") }
-    var logoUri by rememberSaveable { mutableStateOf("") }
-    var signatureUri by rememberSaveable { mutableStateOf("") }
-    var address by rememberSaveable { mutableStateOf("MG Road, Pune") }
-    var phone by rememberSaveable { mutableStateOf("9876543210") }
-    var email by rememberSaveable { mutableStateOf("accounts@ganeshtraders.in") }
-    var gstin by rememberSaveable { mutableStateOf("") }
-    var pan by rememberSaveable { mutableStateOf("") }
-    var stateCode by rememberSaveable { mutableStateOf("27") }
-    var stateName by rememberSaveable { mutableStateOf("Maharashtra") }
-    var businessType by rememberSaveable { mutableStateOf("Retail & Wholesale") }
-    var fyStartMonth by rememberSaveable { mutableIntStateOf(4) }
-    var upiId by rememberSaveable { mutableStateOf("ganeshtraders@okicici") }
-    var bankName by rememberSaveable { mutableStateOf("HDFC Bank") }
-    var bankAccountNo by rememberSaveable { mutableStateOf("") }
-    var bankIfsc by rememberSaveable { mutableStateOf("") }
-    var gstMode by rememberSaveable { mutableStateOf("REGULAR_GST") }
-    var pinInput by rememberSaveable { mutableStateOf("123456") }
-    var pinConfirm by rememberSaveable { mutableStateOf("123456") }
+    var languageCode by rememberSaveable { mutableStateOf(restoredDraft?.optString("languageCode", "en") ?: "en") }
+    var businessName by rememberSaveable { mutableStateOf(restoredDraft?.optString("businessName", "") ?: "") }
+    var legalName by rememberSaveable { mutableStateOf(restoredDraft?.optString("legalName", "") ?: "") }
+    var logoUri by rememberSaveable { mutableStateOf(restoredDraft?.optString("logoUri", "") ?: "") }
+    var signatureUri by rememberSaveable { mutableStateOf(restoredDraft?.optString("signatureUri", "") ?: "") }
+    var address by rememberSaveable { mutableStateOf(restoredDraft?.optString("address", "") ?: "") }
+    var phone by rememberSaveable { mutableStateOf(restoredDraft?.optString("phone", "") ?: "") }
+    var email by rememberSaveable { mutableStateOf(restoredDraft?.optString("email", "") ?: "") }
+    var gstin by rememberSaveable { mutableStateOf(restoredDraft?.optString("gstin", "") ?: "") }
+    var pan by rememberSaveable { mutableStateOf(restoredDraft?.optString("pan", "") ?: "") }
+    var stateCode by rememberSaveable { mutableStateOf(restoredDraft?.optString("stateCode", "") ?: "") }
+    var stateName by rememberSaveable { mutableStateOf(restoredDraft?.optString("stateName", "") ?: "") }
+    var businessType by rememberSaveable { mutableStateOf(restoredDraft?.optString("businessType", "") ?: "") }
+    var fyStartMonth by rememberSaveable { mutableIntStateOf(restoredDraft?.optInt("fyStartMonth", 4) ?: 4) }
+    var upiId by rememberSaveable { mutableStateOf(restoredDraft?.optString("upiId", "") ?: "") }
+    var bankName by rememberSaveable { mutableStateOf(restoredDraft?.optString("bankName", "") ?: "") }
+    var bankAccountNo by rememberSaveable { mutableStateOf(restoredDraft?.optString("bankAccountNo", "") ?: "") }
+    var bankIfsc by rememberSaveable { mutableStateOf(restoredDraft?.optString("bankIfsc", "") ?: "") }
+    var gstMode by rememberSaveable { mutableStateOf(restoredDraft?.optString("gstMode", "") ?: "") }
+    var pinInput by rememberSaveable { mutableStateOf("") }
+    var pinConfirm by rememberSaveable { mutableStateOf("") }
     var biometricEnabled by rememberSaveable { mutableStateOf(true) }
     var pinError by rememberSaveable { mutableStateOf<String?>(null) }
     var businessNameError by rememberSaveable { mutableStateOf<String?>(null) }
+    var stateError by rememberSaveable { mutableStateOf<String?>(null) }
+    var gstModeError by rememberSaveable { mutableStateOf<String?>(null) }
+    var localSubmitted by rememberSaveable { mutableStateOf(false) }
+
+    val submitBusy = isSubmitting || localSubmitted
+    val step1ScrollState = rememberScrollState()
+    val step2ScrollState = rememberScrollState()
+    val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
+
+    // Persist non-secret onboarding progress across rotation and process death (PIN is never persisted in plaintext)
+    androidx.compose.runtime.LaunchedEffect(
+        stage, currentStep, isDarkOverride, languageCode, businessName, legalName,
+        address, phone, email, gstin, pan, stateCode, stateName, businessType,
+        fyStartMonth, upiId, bankName, bankAccountNo, bankIfsc, gstMode, logoUri, signatureUri
+    ) {
+        if (stage == OnboardingFlowStage.SETUP_STEPS || businessName.isNotBlank()) {
+            val payload = org.json.JSONObject().apply {
+                put("stage", stage.name)
+                put("currentStep", currentStep)
+                put("isDarkOverride", isDarkOverride)
+                put("languageCode", languageCode)
+                put("businessName", businessName)
+                put("legalName", legalName)
+                put("address", address)
+                put("phone", phone)
+                put("email", email)
+                put("gstin", gstin)
+                put("pan", pan)
+                put("stateCode", stateCode)
+                put("stateName", stateName)
+                put("businessType", businessType)
+                put("fyStartMonth", fyStartMonth)
+                put("upiId", upiId)
+                put("bankName", bankName)
+                put("bankAccountNo", bankAccountNo)
+                put("bankIfsc", bankIfsc)
+                put("gstMode", gstMode)
+                put("logoUri", logoUri)
+                put("signatureUri", signatureUri)
+            }.toString()
+            com.example.core.diagnostics.DraftPersistenceStore.saveDraft(context, draftKey, payload)
+        }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(setupErrorMessage) {
+        if (!setupErrorMessage.isNullOrBlank()) {
+            localSubmitted = false
+        }
+    }
+
+    fun isGstRegisteredMode(mode: String): Boolean =
+        mode == "REGULAR_GST" || mode == "COMPOSITION"
+
+    fun dispatchComplete(formData: OnboardingFormData) {
+        if (submitBusy) return
+        if (formData.businessName.isBlank()) {
+            businessNameError = "Business / Trade Name is required"
+            currentStep = 1
+            return
+        }
+        if (formData.gstMode.isBlank()) {
+            gstModeError = "Select your GST registration type"
+            currentStep = 2
+            return
+        }
+        if (isGstRegisteredMode(formData.gstMode) && formData.stateCode.isBlank()) {
+            stateError = "Select your state"
+            currentStep = 1
+            return
+        }
+        if (isGstRegisteredMode(formData.gstMode) && Validators.hasGstinStateMismatch(formData.gstin, formData.stateCode)) {
+            stateError = "State does not match GSTIN"
+            currentStep = 1
+            return
+        }
+        localSubmitted = true
+        onClearSetupError()
+        if (onCompleteOnboardingWithOpId != null) {
+            onCompleteOnboardingWithOpId(formData, setupOperationId)
+        } else {
+            onCompleteOnboarding(formData)
+        }
+    }
 
     // Restore from backup state
     var selectedBackupUri by rememberSaveable { mutableStateOf("") }
@@ -401,10 +505,15 @@ fun OnboardingScreen(
                                     modifier = Modifier.weight(1f),
                                     label = "onboarding_step"
                                 ) { step ->
+                                    val activeScrollState = when (step) {
+                                        1 -> step1ScrollState
+                                        2 -> step2ScrollState
+                                        else -> rememberScrollState()
+                                    }
                                     Column(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .verticalScroll(rememberScrollState()),
+                                            .verticalScroll(activeScrollState),
                                         verticalArrangement = Arrangement.spacedBy(14.dp)
                                     ) {
                                         when (step) {
@@ -563,20 +672,24 @@ fun OnboardingScreen(
                                                                 val upper = raw.uppercase().take(15)
                                                                 gstin = upper
                                                                 Validators.extractPanFromGstin(upper)?.let { pan = it }
-                                                                Validators.extractStateFromGstin(upper)?.let { st ->
-                                                                    stateCode = st.code
-                                                                    stateName = st.name
+                                                                if (Validators.validateGstin(upper, verifyChecksumStrictly = false) is Validators.ValidationResult.Valid && upper.length == 15) {
+                                                                    Validators.extractStateFromGstin(upper)?.let { st ->
+                                                                        stateCode = st.code
+                                                                        stateName = st.name
+                                                                        stateError = null
+                                                                    }
                                                                 }
                                                             },
-                                                            label = { Text("GSTIN (15-digit, optional)") },
-                                                            placeholder = { Text("27AAPFU0939F1ZV") },
+                                                            label = { Text("GSTIN (15-character, optional)") },
+                                                            placeholder = { Text("Enter 15-character GSTIN") },
                                                             singleLine = true,
                                                             isError = gstinValidation is Validators.ValidationResult.Invalid,
                                                             supportingText = {
+                                                                val extractedSt = Validators.extractStateFromGstin(gstin)
                                                                 when (gstinValidation) {
                                                                     is Validators.ValidationResult.Invalid -> Text(gstinValidation.reason)
-                                                                    Validators.ValidationResult.Valid -> if (gstin.isNotEmpty()) {
-                                                                        Text("✓ Valid GSTIN • State: $stateCode ($stateName)", color = EmeraldPrimary)
+                                                                    Validators.ValidationResult.Valid -> if (gstin.isNotEmpty() && extractedSt != null) {
+                                                                        Text("✓ Valid GSTIN • ${extractedSt.name} (${extractedSt.code})", color = EmeraldPrimary)
                                                                     } else {
                                                                         Text(
                                                                             text = "Auto-fills PAN & State when entered",
@@ -627,47 +740,27 @@ fun OnboardingScreen(
                                                             )
                                                         }
 
-                                                        // Indian State Dropdown
-                                                        var stateExpanded by remember { mutableStateOf(false) }
-                                                        ExposedDropdownMenuBox(
-                                                            expanded = stateExpanded,
-                                                            onExpandedChange = { stateExpanded = !stateExpanded }
-                                                        ) {
-                                                            OutlinedTextField(
-                                                                value = "$stateCode - $stateName",
-                                                                onValueChange = {},
-                                                                readOnly = true,
-                                                                label = { Text("Place of Supply (State)") },
-                                                                trailingIcon = {
-                                                                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = stateExpanded)
-                                                                },
-                                                                colors = vanijyaTextFieldColors(),
-                                                                modifier = Modifier
-                                                                    .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                                                                    .fillMaxWidth()
-                                                            )
-                                                            ExposedDropdownMenu(
-                                                                expanded = stateExpanded,
-                                                                onDismissRequest = { stateExpanded = false },
-                                                                containerColor = MaterialTheme.colorScheme.surface
-                                                            ) {
-                                                                Validators.indianStates.forEach { st ->
-                                                                    DropdownMenuItem(
-                                                                        text = {
-                                                                            Text(
-                                                                                text = "${st.code} - ${st.name}",
-                                                                                color = MaterialTheme.colorScheme.onSurface
-                                                                            )
-                                                                        },
-                                                                        onClick = {
-                                                                            stateCode = st.code
-                                                                            stateName = st.name
-                                                                            stateExpanded = false
-                                                                        }
-                                                                    )
-                                                                }
-                                                            }
-                                                        }
+                                                        // Reusable Searchable Indian State Picker (starts blank, never pre-selects)
+                                                        StatePickerField(
+                                                            stateCode = stateCode,
+                                                            stateName = stateName,
+                                                            onStateSelected = { code, name ->
+                                                                stateCode = code
+                                                                stateName = name
+                                                                stateError = null
+                                                            },
+                                                            label = "State / Place of Supply",
+                                                            placeholder = "Select state",
+                                                            supportingText = if (stateCode.isBlank()) {
+                                                                "Required for GST & Composition; recommended for all businesses"
+                                                            } else {
+                                                                null
+                                                            },
+                                                            errorText = stateError,
+                                                            gstinForMismatchCheck = gstin,
+                                                            includeOtherTerritory = true,
+                                                            testTagPrefix = "onboarding_state"
+                                                        )
 
                                                         OutlinedTextField(
                                                             value = address,
@@ -783,6 +876,19 @@ fun OnboardingScreen(
                                                             )
                                                         }
 
+                                                        Text(
+                                                            text = "Select GST Registration Type *",
+                                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                                            color = if (gstModeError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                                                        )
+                                                        if (gstModeError != null) {
+                                                            Text(
+                                                                text = gstModeError!!,
+                                                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                                                color = MaterialTheme.colorScheme.error,
+                                                                modifier = Modifier.testTag("onboarding_gst_mode_error")
+                                                            )
+                                                        }
                                                         val modes = listOf(
                                                             Triple("REGULAR_GST", "Regular GST Registered", "Tax Invoices with HSN/SAC, CGST/SGST/IGST & GSTR reports"),
                                                             Triple("COMPOSITION", "GST Composition Scheme", "Bill of Supply without tax collection from buyers"),
@@ -805,7 +911,11 @@ fun OnboardingScreen(
                                                                         else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
                                                                         shape = RoundedCornerShape(18.dp)
                                                                     )
-                                                                    .clickable { gstMode = code }
+                                                                    .clickable {
+                                                                        gstMode = code
+                                                                        gstModeError = null
+                                                                        if (code == "NON_GST") stateError = null
+                                                                    }
                                                                     .padding(14.dp)
                                                                     .testTag("gst_mode_$code"),
                                                                 verticalAlignment = Alignment.CenterVertically,
@@ -833,11 +943,54 @@ fun OnboardingScreen(
                                                             }
                                                         }
 
+                                                        // State requirement prompt right here when GST/Composition chosen without state (or GSTIN mismatch)
+                                                        if (isGstRegisteredMode(gstMode) && (stateCode.isBlank() || Validators.hasGstinStateMismatch(gstin, stateCode) || stateError != null)) {
+                                                            StatePickerField(
+                                                                stateCode = stateCode,
+                                                                stateName = stateName,
+                                                                onStateSelected = { code, name ->
+                                                                    stateCode = code
+                                                                    stateName = name
+                                                                    stateError = null
+                                                                },
+                                                                label = "Business State *",
+                                                                placeholder = "Select state",
+                                                                supportingText = "Required for CGST/SGST vs IGST calculation",
+                                                                errorText = stateError,
+                                                                gstinForMismatchCheck = gstin,
+                                                                includeOtherTerritory = true,
+                                                                testTagPrefix = "onboarding_step2_state"
+                                                            )
+                                                        } else if (gstMode == "NON_GST" && stateCode.isBlank()) {
+                                                            Surface(
+                                                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                                                shape = RoundedCornerShape(14.dp),
+                                                                modifier = Modifier
+                                                                    .fillMaxWidth()
+                                                                    .testTag("onboarding_nongst_state_tip")
+                                                            ) {
+                                                                Text(
+                                                                    text = "Tip: Selecting your state on the previous step (or later in Business profile) prints your state on invoices and reports.",
+                                                                    style = MaterialTheme.typography.bodySmall,
+                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                    modifier = Modifier.padding(12.dp)
+                                                                )
+                                                            }
+                                                        }
+
                                                         Text(
                                                             text = "Business Category",
                                                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                                             color = MaterialTheme.colorScheme.onSurface
                                                         )
+                                                        if (businessType.isBlank()) {
+                                                            Text(
+                                                                text = "Select business type (optional)",
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                modifier = Modifier.testTag("onboarding_business_type_placeholder")
+                                                            )
+                                                        }
                                                         val categories = listOf(
                                                             "Retail & Wholesale",
                                                             "Kirana & FMCG",
@@ -853,7 +1006,9 @@ fun OnboardingScreen(
                                                             categories.forEach { cat ->
                                                                 FilterChip(
                                                                     selected = businessType == cat,
-                                                                    onClick = { businessType = cat },
+                                                                    onClick = {
+                                                                        businessType = if (businessType == cat) "" else cat
+                                                                    },
                                                                     label = { Text(cat) },
                                                                     colors = vanijyaFilterChipColors()
                                                                 )
@@ -902,7 +1057,7 @@ fun OnboardingScreen(
                                                             )
                                                         }
                                                         Text(
-                                                            text = "Your PIN is salted and hashed with PBKDF2-HMAC-SHA256. You can also switch between Owner, Manager (222222), Salesperson (333333), Accountant (444444), and Viewer (555555) using PINs.",
+                                                            text = "Your PIN is salted and hashed on this device with PBKDF2-HMAC-SHA256. You can add team roles and PINs anytime in Settings.",
                                                             style = MaterialTheme.typography.bodySmall,
                                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                                         )
@@ -985,7 +1140,7 @@ fun OnboardingScreen(
                                                                         color = MaterialTheme.colorScheme.onSurface
                                                                     )
                                                                     Text(
-                                                                        text = "Automatically falls back to 6-digit PIN on emulators",
+                                                                        text = "Falls back to your 6-digit PIN if biometrics are unavailable",
                                                                         style = MaterialTheme.typography.bodySmall,
                                                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                                                     )
@@ -998,30 +1153,40 @@ fun OnboardingScreen(
                                                             )
                                                         }
 
+                                                        if (!setupErrorMessage.isNullOrBlank()) {
+                                                            Text(
+                                                                text = setupErrorMessage,
+                                                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                                                color = MaterialTheme.colorScheme.error,
+                                                                modifier = Modifier.testTag("onboarding_setup_error")
+                                                            )
+                                                        }
+
                                                         VanijyaButton(
-                                                            text = "Skip for now",
+                                                            text = if (submitBusy) "Creating business..." else "Skip for now",
                                                             isOutlined = true,
+                                                            enabled = !submitBusy,
                                                             onClick = {
-                                                                onCompleteOnboarding(
+                                                                dispatchComplete(
                                                                     OnboardingFormData(
                                                                         languageCode = languageCode,
-                                                                        businessName = businessName.ifBlank { "Shree Ganesh Enterprises" },
-                                                                        legalName = legalName.ifBlank { businessName },
+                                                                        businessName = businessName.trim(),
+                                                                        legalName = legalName.trim().ifBlank { businessName.trim() },
                                                                         logoUri = logoUri,
-                                                                        address = address,
-                                                                        phone = phone,
-                                                                        email = email,
-                                                                        gstin = gstin,
-                                                                        pan = pan,
+                                                                        address = address.trim(),
+                                                                        phone = phone.trim(),
+                                                                        email = email.trim(),
+                                                                        gstin = gstin.trim(),
+                                                                        pan = pan.trim(),
                                                                         stateCode = stateCode,
                                                                         stateName = stateName,
                                                                         businessType = businessType,
                                                                         fyStartMonth = fyStartMonth,
                                                                         signatureUri = signatureUri,
-                                                                        upiId = upiId,
-                                                                        bankName = bankName,
-                                                                        bankAccountNo = bankAccountNo,
-                                                                        bankIfsc = bankIfsc,
+                                                                        upiId = upiId.trim(),
+                                                                        bankName = bankName.trim(),
+                                                                        bankAccountNo = bankAccountNo.trim(),
+                                                                        bankIfsc = bankIfsc.trim(),
                                                                         gstMode = gstMode,
                                                                         ownerPin = "",
                                                                         biometricEnabled = false,
@@ -1050,6 +1215,7 @@ fun OnboardingScreen(
                                         text = stringResource(R.string.onboarding_back),
                                         icon = Icons.AutoMirrored.Filled.ArrowBack,
                                         isOutlined = true,
+                                        enabled = !submitBusy,
                                         onClick = {
                                             if (currentStep > 0) {
                                                 currentStep--
@@ -1061,57 +1227,83 @@ fun OnboardingScreen(
                                         testTag = "onboarding_back_button"
                                     )
                                     VanijyaButton(
-                                        text = if (currentStep < 3) {
-                                            stringResource(R.string.onboarding_continue)
-                                        } else {
-                                            "Launch Vanijya Vault"
+                                        text = when {
+                                            submitBusy -> "Creating business..."
+                                            currentStep < 3 -> stringResource(R.string.onboarding_continue)
+                                            else -> "Finish setup"
                                         },
                                         icon = if (currentStep < 3) {
                                             Icons.AutoMirrored.Filled.ArrowForward
                                         } else {
                                             Icons.Default.AccountBalance
                                         },
+                                        enabled = !submitBusy,
                                         containerColor = VioletPrimary,
                                         contentColor = BrandOnDarkSurface,
                                         onClick = {
                                             when (currentStep) {
+                                                0 -> currentStep++
                                                 1 -> {
                                                     if (businessName.isBlank()) {
                                                         businessNameError = "Business / Trade Name is required"
+                                                        coroutineScope.launch { step1ScrollState.animateScrollTo(0) }
                                                     } else if (gstinValidation is Validators.ValidationResult.Invalid) {
-                                                        // Keep inline error visible
+                                                        coroutineScope.launch { step1ScrollState.animateScrollTo(0) }
+                                                    } else if (gstin.isNotBlank() && stateCode.isBlank()) {
+                                                        stateError = "Select your state"
+                                                        coroutineScope.launch { step1ScrollState.animateScrollTo(250) }
+                                                    } else if (Validators.hasGstinStateMismatch(gstin, stateCode)) {
+                                                        stateError = "State does not match GSTIN"
+                                                        coroutineScope.launch { step1ScrollState.animateScrollTo(250) }
                                                     } else {
                                                         currentStep++
                                                     }
                                                 }
-                                                0, 2 -> currentStep++
-                                                else -> {
-                                                    if (pinInput.length != 6 || pinInput != pinConfirm) {
-                                                        pinError = "PIN must be 6 digits and both fields must match"
+                                                2 -> {
+                                                    if (gstMode.isBlank()) {
+                                                        gstModeError = "Select your GST registration type"
+                                                        coroutineScope.launch { step2ScrollState.animateScrollTo(0) }
+                                                    } else if (isGstRegisteredMode(gstMode) && stateCode.isBlank()) {
+                                                        stateError = "Select your state"
+                                                        coroutineScope.launch { step2ScrollState.animateScrollTo(320) }
+                                                    } else if (isGstRegisteredMode(gstMode) && Validators.hasGstinStateMismatch(gstin, stateCode)) {
+                                                        stateError = "State does not match GSTIN"
+                                                        coroutineScope.launch { step2ScrollState.animateScrollTo(320) }
                                                     } else {
-                                                        onCompleteOnboarding(
+                                                        currentStep++
+                                                    }
+                                                }
+                                                else -> {
+                                                    if (businessName.isBlank()) {
+                                                        businessNameError = "Business / Trade Name is required"
+                                                        currentStep = 1
+                                                    } else if (pinInput.length != 6 || pinInput != pinConfirm) {
+                                                        pinError = "Enter matching 6-digit PINs, or tap Skip for now"
+                                                    } else {
+                                                        dispatchComplete(
                                                             OnboardingFormData(
                                                                 languageCode = languageCode,
-                                                                businessName = businessName.ifBlank { "Shree Ganesh Enterprises" },
-                                                                legalName = legalName.ifBlank { businessName },
+                                                                businessName = businessName.trim(),
+                                                                legalName = legalName.trim().ifBlank { businessName.trim() },
                                                                 logoUri = logoUri,
-                                                                address = address,
-                                                                phone = phone,
-                                                                email = email,
-                                                                gstin = gstin,
-                                                                pan = pan,
+                                                                address = address.trim(),
+                                                                phone = phone.trim(),
+                                                                email = email.trim(),
+                                                                gstin = gstin.trim(),
+                                                                pan = pan.trim(),
                                                                 stateCode = stateCode,
                                                                 stateName = stateName,
                                                                 businessType = businessType,
                                                                 fyStartMonth = fyStartMonth,
                                                                 signatureUri = signatureUri,
-                                                                upiId = upiId,
-                                                                bankName = bankName,
-                                                                bankAccountNo = bankAccountNo,
-                                                                bankIfsc = bankIfsc,
+                                                                upiId = upiId.trim(),
+                                                                bankName = bankName.trim(),
+                                                                bankAccountNo = bankAccountNo.trim(),
+                                                                bankIfsc = bankIfsc.trim(),
                                                                 gstMode = gstMode,
                                                                 ownerPin = pinInput,
-                                                                biometricEnabled = biometricEnabled
+                                                                biometricEnabled = biometricEnabled,
+                                                                appLockEnabled = true
                                                             )
                                                         )
                                                     }

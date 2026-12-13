@@ -10,7 +10,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.room.Room
@@ -202,7 +204,11 @@ class ExampleRobolectricTest {
         assertEquals("A.K. Enterprises", companies.first().businessName)
 
         val users = repository.observeUsers(company.id).first()
-        assertEquals(5, users.size) // Owner + Manager + Salesperson + Accountant + Viewer
+        assertEquals(1, users.size) // Clean fresh business starts with Owner only
+
+        val addedManager = repository.addLocalUser("Store Manager", AppRole.MANAGER, "222222")
+        assertNotNull(addedManager)
+        assertEquals(2, repository.observeUsers(company.id).first().size)
 
         val permissions = repository.observeRolePermissions(company.id).first()
         assertTrue(permissions.size >= 55) // 5 roles * 11 modules
@@ -228,7 +234,7 @@ class ExampleRobolectricTest {
         val settings = db.coreDao().observeSettings(company.id).first()
         assertTrue(settings.isNotEmpty())
 
-        // Verify PIN user switching works for Owner (654321) and Manager (222222)
+        // Verify PIN user switching works for Owner (654321) and explicitly created Manager (222222)
         val switchedManager = repository.switchUserByPin("222222")
         assertNotNull(switchedManager)
         assertEquals(AppRole.MANAGER.name, switchedManager?.role)
@@ -300,7 +306,7 @@ class ExampleRobolectricTest {
     @Test
     @Config(sdk = [36], qualifiers = "night")
     fun welcomeAndOnboarding_inSystemDarkMode_alwaysOpensInLightGlassTheme_andSupportsSetupAndRestoreFlows() {
-        assertEquals(ThemeMode.SYSTEM, repository.appPrefs.value.themeMode)
+        assertEquals(ThemeMode.LIGHT, repository.appPrefs.value.themeMode)
 
         composeTestRule.setContent {
             VanijyaTheme(themeMode = ThemeMode.DARK) {
@@ -339,10 +345,14 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("onboarding_next_button").performClick()
         composeTestRule.onNodeWithText("Step 2 of 4").assertIsDisplayed()
         composeTestRule.onNodeWithTag("onboarding_business_name").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("onboarding_business_name").performTextInput("Test Hardware Store")
 
         composeTestRule.onNodeWithTag("onboarding_next_button").performClick()
         composeTestRule.onNodeWithText("Step 3 of 4").assertIsDisplayed()
 
+        // GST mode is no longer pre-selected; explicitly pick Non-GST to continue to Step 4
+        composeTestRule.onNodeWithTag("gst_mode_NON_GST").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("onboarding_next_button").performClick()
         composeTestRule.onNodeWithText("Step 4 of 4").assertIsDisplayed()
         composeTestRule.onNodeWithTag("onboarding_pin_input").assertIsDisplayed()
@@ -412,10 +422,48 @@ class ExampleRobolectricTest {
             biometricEnabled = false,
             languageCode = "en"
         )
-        repository.ensureStep2MasterDataSeeded(company.id)
+        val seedNow = System.currentTimeMillis()
+        val mehtaSeed = com.example.core.database.PartyEntity(
+            id = "${company.id}_party_mehta",
+            companyId = company.id,
+            name = "Mehta Kirana & Traders",
+            partyType = "CUSTOMER",
+            phone = "9876501234",
+            gstin = "27AAPFM3456D1Z9",
+            pan = "AAPFM3456D",
+            stateCode = "27",
+            stateName = "Maharashtra",
+            groupName = "Wholesale Buyers",
+            openingBalancePaise = 0L,
+            isToCollect = true,
+            currentBalancePaise = Money.fromRupees(64_500L).paise,
+            creditLimitPaise = Money.fromRupees(75_000L).paise,
+            creditDays = 15,
+            createdAt = seedNow - 18L * 86_400_000L,
+            updatedAt = seedNow
+        )
+        repository.savePartyWithDetails(mehtaSeed, emptyList(), emptyList())
+        db.step2Dao().upsertPartyLedgerEntry(
+            com.example.core.database.PartyLedgerEntryEntity(
+                id = "${company.id}_ple_open",
+                companyId = company.id,
+                partyId = mehtaSeed.id,
+                entryDate = seedNow - 10L * 86_400_000L,
+                voucherType = "SALE_INVOICE",
+                voucherNumber = "INV/26-27/0001",
+                debitPaise = Money.fromRupees(64_500L).paise,
+                creditPaise = 0L,
+                runningBalancePaise = Money.fromRupees(64_500L).paise,
+                dueDate = seedNow - 2L * 86_400_000L,
+                isSettled = false,
+                notes = "Test credit invoice",
+                createdAt = seedNow - 10L * 86_400_000L,
+                updatedAt = seedNow
+            )
+        )
 
         val parties = repository.observeParties(company.id).first()
-        assertTrue("Seeded parties should be >= 5", parties.size >= 5)
+        assertTrue("Inserted test party should exist", parties.isNotEmpty())
 
         val mehta = parties.first { it.name.contains("Mehta Kirana") }
         val entries = db.step2Dao().getPartyLedgerEntriesNow(mehta.id)
@@ -497,15 +545,98 @@ class ExampleRobolectricTest {
             biometricEnabled = false,
             languageCode = "en"
         )
-        repository.ensureStep2MasterDataSeeded(company.id)
+        val seedNow = System.currentTimeMillis()
+        val mainWh = com.example.core.database.WarehouseEntity(
+            id = "${company.id}_wh_main",
+            companyId = company.id,
+            name = "Main Godown",
+            address = "Mumbai",
+            isPrimary = true,
+            createdAt = seedNow,
+            updatedAt = seedNow
+        )
+        val retailWh = com.example.core.database.WarehouseEntity(
+            id = "${company.id}_wh_retail",
+            companyId = company.id,
+            name = "Retail Counter",
+            address = "Mumbai",
+            isPrimary = false,
+            createdAt = seedNow,
+            updatedAt = seedNow
+        )
+        db.step2Dao().upsertWarehouses(listOf(mainWh, retailWh))
+        val riceSeed = com.example.core.database.ItemEntity(
+            id = "${company.id}_item_rice",
+            companyId = company.id,
+            itemType = "PRODUCT",
+            name = "Classic Basmati Rice (25 Kg Bag)",
+            itemCode = "SKU-RICE-25",
+            hsnSacCode = "1006",
+            categoryName = "Staples",
+            primaryUnit = "BAG",
+            secondaryUnit = "KG",
+            conversionRate = 25,
+            salePricePaise = 2_450_00L,
+            purchasePricePaise = 2_100_00L,
+            mrpPaise = 2_600_00L,
+            taxRateBps = 500,
+            openingStockQty = 40L,
+            currentStockQty = 40L,
+            minStockAlertQty = 10L,
+            warehouseId = mainWh.id,
+            warehouseName = mainWh.name,
+            trackBatch = true,
+            createdAt = seedNow,
+            updatedAt = seedNow
+        )
+        val lowStockSeed = com.example.core.database.ItemEntity(
+            id = "${company.id}_item_oil",
+            companyId = company.id,
+            itemType = "PRODUCT",
+            name = "Mustard Oil (1L)",
+            itemCode = "SKU-OIL-1L",
+            hsnSacCode = "1514",
+            categoryName = "Oils",
+            primaryUnit = "PCS",
+            salePricePaise = 195_00L,
+            purchasePricePaise = 160_00L,
+            taxRateBps = 500,
+            openingStockQty = 4L,
+            currentStockQty = 4L,
+            minStockAlertQty = 10L,
+            warehouseId = mainWh.id,
+            warehouseName = mainWh.name,
+            createdAt = seedNow,
+            updatedAt = seedNow
+        )
+        val expiringBatch = com.example.core.database.ItemBatchEntity(
+            id = "${company.id}_batch_rice_1",
+            companyId = company.id,
+            itemId = riceSeed.id,
+            itemName = riceSeed.name,
+            warehouseId = mainWh.id,
+            warehouseName = mainWh.name,
+            batchNumber = "B-01",
+            mfgDate = seedNow - 30L * 86_400_000L,
+            expiryDate = seedNow + 10L * 86_400_000L,
+            openingQty = 40L,
+            availableQty = 40L,
+            purchasePricePaise = riceSeed.purchasePricePaise,
+            salePricePaise = riceSeed.salePricePaise,
+            mrpPaise = riceSeed.mrpPaise,
+            createdAt = seedNow,
+            updatedAt = seedNow
+        )
+        repository.saveItemWithDetails(riceSeed, expiringBatch, emptyList(), emptyList(), emptyList())
+        repository.saveItemWithDetails(lowStockSeed, null, emptyList(), emptyList(), emptyList())
 
         val items = repository.observeItems(company.id).first()
         val batches = repository.observeItemBatches(company.id).first()
         val warehouses = repository.observeWarehouses(company.id).first()
         val conversions = repository.observeUnitConversions(company.id).first()
 
-        assertTrue("Seeded items should be >= 5", items.size >= 5)
-        assertTrue("Seeded warehouses should be >= 2", warehouses.size >= 2)
+        assertTrue("Test items should be >= 2", items.size >= 2)
+        assertTrue("Test warehouses should be >= 2", warehouses.size >= 2)
         assertTrue(
             "Unit conversions must include 1 BOX = 12 PCS",
             conversions.any { it.baseUnit == "BOX" && it.secondaryUnit == "PCS" && it.multiplier == 12 }
@@ -764,6 +895,83 @@ class ExampleRobolectricTest {
             languageCode = "en"
         )
 
+        val seedNow = System.currentTimeMillis()
+        db.step2Dao().upsertWarehouses(
+            listOf(
+                com.example.core.database.WarehouseEntity(
+                    id = "${company.id}_wh_main",
+                    companyId = company.id,
+                    name = "Main Godown",
+                    address = "Pune",
+                    isPrimary = true,
+                    createdAt = seedNow,
+                    updatedAt = seedNow
+                )
+            )
+        )
+        repository.savePartyWithDetails(
+            com.example.core.database.PartyEntity(
+                id = "${company.id}_party_mehta",
+                companyId = company.id,
+                name = "Test Buyer Firm",
+                partyType = "CUSTOMER",
+                gstin = "27AAPFM3456D1Z9",
+                stateCode = "27",
+                stateName = "Maharashtra",
+                openingBalancePaise = 64_500_00L,
+                isToCollect = true,
+                currentBalancePaise = 64_500_00L,
+                createdAt = seedNow,
+                updatedAt = seedNow
+            ),
+            emptyList(),
+            emptyList()
+        )
+        db.step2Dao().upsertItem(
+            com.example.core.database.ItemEntity(
+                id = "${company.id}_item_basmati",
+                companyId = company.id,
+                name = "Test Basmati Rice (25 Kg Bag)",
+                itemCode = "SKU-BAS-25",
+                hsnSacCode = "1006",
+                primaryUnit = "BAG",
+                salePricePaise = 2_850_00L,
+                purchasePricePaise = 2_400_00L,
+                taxRateBps = 500,
+                openingStockQty = 110L,
+                currentStockQty = 110L,
+                createdAt = seedNow,
+                updatedAt = seedNow
+            )
+        )
+        db.step3ADao().upsertTxn(
+            TxnEntity(
+                id = "${company.id}_txn_est_2",
+                companyId = company.id,
+                docType = SalesDocTypes.ESTIMATE,
+                docNumber = "EST/26-27/0002",
+                txnDate = seedNow,
+                dueDate = seedNow + 7 * 86_400_000L,
+                partyId = "${company.id}_party_mehta",
+                partyName = "Test Buyer Firm",
+                partyGstin = "27AAPFM3456D1Z9",
+                placeOfSupplyStateCode = "27",
+                placeOfSupplyStateName = "Maharashtra",
+                supplyType = "INTRA_STATE",
+                classification = "B2B",
+                taxableSubtotalPaise = 10_000_00L,
+                totalTaxPaise = 500_00L,
+                grandTotalPaise = 10_500_00L,
+                balanceAmountPaise = 10_500_00L,
+                status = "Open",
+                amountInWords = IndianNumberToWords.toCurrencyWords(Money(10_500_00L)),
+                warehouseId = "${company.id}_wh_main",
+                warehouseName = "Main Godown",
+                createdAt = seedNow,
+                updatedAt = seedNow
+            )
+        )
+
         val mehtaBefore = db.step3ADao().getPartyById("${company.id}_party_mehta")!!
         val riceBefore = db.step3ADao().getItemById("${company.id}_item_basmati")!!
         val initialMehtaBalance = mehtaBefore.currentBalancePaise // 64,500.00
@@ -853,7 +1061,7 @@ class ExampleRobolectricTest {
             charges = emptyList(),
             taxLines = listOf(taxLine)
         )
-        assertEquals("INV/26-27/0005", savedInv.docNumber)
+        assertTrue("Auto-allocated invoice number must start at 0001", savedInv.docNumber.endsWith("0001"))
 
         // Verify stock reduced by 6 BAGs (5 qty + 1 freeQty) and party balance increased by ₹14,963
         val riceAfterCreate = db.step3ADao().getItemById(riceBefore.id)!!
@@ -879,11 +1087,11 @@ class ExampleRobolectricTest {
         assertEquals("Old 6 bags reversed and new 10 bags deducted", initialRiceStock - 10L, riceAfterEdit.currentStockQty)
         assertEquals("Old ₹14,963 reversed and new ₹29,925 debited", initialMehtaBalance + editedTotalPaise, mehtaAfterEdit.currentBalancePaise)
 
-        // 3. Cancel the invoice with a reason: keeps number INV/26-27/0005, reverses stock & party balance
+        // 3. Cancel the invoice with a reason: keeps number, reverses stock & party balance
         val cancelled = repository.cancelSalesDocument(company.id, txnId, "Order cancelled by buyer")
         assertNotNull(cancelled)
         assertEquals("Cancelled", cancelled?.status)
-        assertEquals("INV/26-27/0005", cancelled?.docNumber)
+        assertEquals(savedInv.docNumber, cancelled?.docNumber)
         assertEquals("Order cancelled by buyer", cancelled?.cancelReason)
 
         val riceAfterCancel = db.step3ADao().getItemById(riceBefore.id)!!
@@ -891,7 +1099,7 @@ class ExampleRobolectricTest {
         assertEquals("Stock restored to initial after cancellation", initialRiceStock, riceAfterCancel.currentStockQty)
         assertEquals("Party balance restored to initial after cancellation", initialMehtaBalance, mehtaAfterCancel.currentBalancePaise)
 
-        // 4. One-Tap Document Conversion: Open Quotation (EST/26-27/0002) -> Sale Order -> Tax Invoice -> Credit Note
+        // 4. One-Tap Document Conversion: Open Quotation -> Sale Order -> Tax Invoice -> Credit Note
         val est2Id = "${company.id}_txn_est_2"
         val convertedOrder = repository.convertSalesDocument(company.id, est2Id, SalesDocTypes.SALE_ORDER)
         assertNotNull(convertedOrder)
@@ -906,7 +1114,7 @@ class ExampleRobolectricTest {
         assertEquals(SalesDocTypes.CREDIT_NOTE, convertedReturn?.docType)
 
         val links = repository.observeTxnLinks(company.id).first()
-        assertTrue("Conversion chain must record QUOTATION_TO_ORDER, ORDER_TO_INVOICE, and INVOICE_TO_RETURN in txn_link", links.size >= 7)
+        assertTrue("Conversion chain must record QUOTATION_TO_ORDER, ORDER_TO_INVOICE, and INVOICE_TO_RETURN in txn_link", links.size >= 3)
     }
 
     @Test
@@ -935,11 +1143,72 @@ class ExampleRobolectricTest {
             languageCode = "en"
         )
 
-        // Unpaid Invoice #3 for Patel Hardware Mart (₹28,200)
+        // Unpaid Invoice #3 for Test Hardware Mart (₹28,200)
         val inv3Id = "${company.id}_txn_inv_3"
         val patelId = "${company.id}_party_patel"
-        val patelBefore = db.step3ADao().getPartyById(patelId)!!
         val now = System.currentTimeMillis()
+        repository.savePartyWithDetails(
+            com.example.core.database.PartyEntity(
+                id = patelId,
+                companyId = company.id,
+                name = "Test Hardware Mart",
+                partyType = "CUSTOMER",
+                gstin = "27AABCP9876M1Z8",
+                stateCode = "27",
+                stateName = "Maharashtra",
+                openingBalancePaise = 28_200_00L,
+                isToCollect = true,
+                currentBalancePaise = 28_200_00L,
+                createdAt = now,
+                updatedAt = now
+            ),
+            emptyList(),
+            emptyList()
+        )
+        db.step3ADao().upsertTxn(
+            TxnEntity(
+                id = inv3Id,
+                companyId = company.id,
+                docType = SalesDocTypes.TAX_INVOICE,
+                docNumber = "INV/26-27/0003",
+                txnDate = now,
+                dueDate = now + 15 * 86_400_000L,
+                partyId = patelId,
+                partyName = "Test Hardware Mart",
+                partyGstin = "27AABCP9876M1Z8",
+                placeOfSupplyStateCode = "27",
+                placeOfSupplyStateName = "Maharashtra",
+                supplyType = "INTRA_STATE",
+                classification = "B2B",
+                taxableSubtotalPaise = 23_898_31L,
+                totalTaxPaise = 4_301_69L,
+                grandTotalPaise = 28_200_00L,
+                paidAmountPaise = 0L,
+                balanceAmountPaise = 28_200_00L,
+                status = "Unpaid",
+                amountInWords = IndianNumberToWords.toCurrencyWords(Money(28_200_00L)),
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+        db.step3ADao().upsertRecurringTemplate(
+            com.example.core.database.RecurringTemplateEntity(
+                id = "${company.id}_rec_1",
+                companyId = company.id,
+                templateTitle = "Monthly Retainer",
+                partyId = patelId,
+                partyName = "Test Hardware Mart",
+                frequency = "MONTHLY",
+                nextRunDate = now,
+                defaultItemName = "AMC Support",
+                defaultRatePaise = 3_500_00L,
+                defaultTaxRateBps = 1800,
+                isActive = true,
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+        val patelBefore = db.step3ADao().getPartyById(patelId)!!
 
         // 1. Record a Cheque Payment-In of ₹28,200 settling Invoice #3 bill-to-bill
         val payId = "pay_test_cheque_1"
@@ -1028,6 +1297,26 @@ class ExampleRobolectricTest {
     @Test
     fun sharedVoucherBuilder_fixedSaveBar_multiLineItems_andCollapsibleTotals_work() {
         var builderOpenState = false
+        val now = System.currentTimeMillis()
+        val testCompany = com.example.core.database.CompanyEntity(
+            id = "c_test",
+            companyId = "c_test",
+            businessName = "Test Firm",
+            gstMode = "REGULAR_GST",
+            stateCode = "19",
+            stateName = "West Bengal",
+            createdAt = now,
+            updatedAt = now
+        )
+        val testItem = com.example.core.database.ItemEntity(
+            id = "i_test",
+            companyId = "c_test",
+            name = "Test Rice Pack",
+            salePricePaise = 10000L,
+            taxRateBps = 500,
+            createdAt = now,
+            updatedAt = now
+        )
         composeTestRule.setContent {
             VanijyaTheme(themeMode = ThemeMode.DARK) {
                 com.example.feature.sales.SalesFoundationScreen(
@@ -1036,6 +1325,10 @@ class ExampleRobolectricTest {
                         hideAmounts = false,
                         decimals = 2,
                         launchAction = com.example.feature.sales.BillingLaunchAction.NEW_SALE
+                    ),
+                    data = com.example.feature.sales.SalesScreenData(
+                        activeCompany = testCompany,
+                        items = listOf(testItem)
                     ),
                     callbacks = com.example.feature.sales.SalesScreenCallbacks(
                         onBuilderOpenChange = { builderOpenState = it }
@@ -1077,6 +1370,42 @@ class ExampleRobolectricTest {
     @Test
     @Config(qualifiers = "w411dp-h891dp-mdpi")
     fun bottomNavigation_fiveTabsWithStock_twoScreensDeepToDashboardRoot_andFullScreenEditorsHideBar() {
+        val navNow = System.currentTimeMillis()
+        val navParty = com.example.core.database.PartyEntity(
+            id = "nav_party_1",
+            companyId = "nav_co",
+            name = "Nav Test Customer",
+            partyType = "CUSTOMER",
+            currentBalancePaise = 10_000_00L,
+            createdAt = navNow,
+            updatedAt = navNow
+        )
+        val navItem = com.example.core.database.ItemEntity(
+            id = "nav_item_1",
+            companyId = "nav_co",
+            name = "Nav Test Product",
+            itemCode = "NAV-001",
+            primaryUnit = "PCS",
+            salePricePaise = 500_00L,
+            purchasePricePaise = 350_00L,
+            currentStockQty = 20L,
+            createdAt = navNow,
+            updatedAt = navNow
+        )
+        val navTxn = TxnEntity(
+            id = "nav_txn_1",
+            companyId = "nav_co",
+            docType = SalesDocTypes.TAX_INVOICE,
+            docNumber = "INV/26-27/0001",
+            txnDate = navNow,
+            partyId = navParty.id,
+            partyName = navParty.name,
+            grandTotalPaise = 590_00L,
+            balanceAmountPaise = 590_00L,
+            status = "Unpaid",
+            createdAt = navNow,
+            updatedAt = navNow
+        )
         composeTestRule.setContent {
             VanijyaTheme(themeMode = ThemeMode.DARK) {
                 com.example.core.navigation.VanijyaMainShell(
@@ -1088,6 +1417,9 @@ class ExampleRobolectricTest {
                     rolePermissions = emptyList(),
                     hsnMasterList = emptyList(),
                     recentAuditLogs = emptyList(),
+                    parties = listOf(navParty),
+                    items = listOf(navItem),
+                    transactions = listOf(navTxn),
                     onToggleHideAmounts = {},
                     onLockNow = {},
                     onSwitchCompany = {},
@@ -1217,6 +1549,40 @@ class ExampleRobolectricTest {
         val currentThemeMode = androidx.compose.runtime.mutableStateOf(ThemeMode.LIGHT)
         val currentFontScale = androidx.compose.runtime.mutableStateOf(1.3f)
 
+        val savedTransactions = androidx.compose.runtime.mutableStateListOf<TxnEntity>()
+
+        val now = System.currentTimeMillis()
+        val testCompany = com.example.core.database.CompanyEntity(
+            id = "c_test2",
+            companyId = "c_test2",
+            businessName = "Test Billing Firm",
+            gstMode = "REGULAR_GST",
+            stateCode = "19",
+            stateName = "West Bengal",
+            createdAt = now,
+            updatedAt = now
+        )
+        val testParty = com.example.core.database.PartyEntity(
+            id = "p_test2",
+            companyId = "c_test2",
+            name = "Test Buyer",
+            partyType = "CUSTOMER",
+            stateCode = "19",
+            stateName = "West Bengal",
+            createdAt = now,
+            updatedAt = now
+        )
+        val testItem = com.example.core.database.ItemEntity(
+            id = "i_test2",
+            companyId = "c_test2",
+            name = "Standard SKU",
+            salePricePaise = 25000L,
+            taxRateBps = 1800,
+            currentStockQty = 100L,
+            createdAt = now,
+            updatedAt = now
+        )
+
         composeTestRule.setContent {
             val baseDensity = androidx.compose.ui.platform.LocalDensity.current
             androidx.compose.runtime.CompositionLocalProvider(
@@ -1233,8 +1599,17 @@ class ExampleRobolectricTest {
                             decimals = 2,
                             launchAction = com.example.feature.sales.BillingLaunchAction.NEW_SALE
                         ),
+                        data = com.example.feature.sales.SalesScreenData(
+                            activeCompany = testCompany,
+                            parties = listOf(testParty),
+                            items = listOf(testItem),
+                            transactions = savedTransactions.toList()
+                        ),
                         callbacks = com.example.feature.sales.SalesScreenCallbacks(
-                            onBuilderOpenChange = { builderOpenState = it }
+                            onBuilderOpenChange = { builderOpenState = it },
+                            onSaveOrUpdateDocument = { header, _, _, _, _, _, _, _ ->
+                                savedTransactions.add(0, header)
+                            }
                         )
                     )
                 }
@@ -1302,6 +1677,14 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("bill_summary_grand_total_pill").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("bill_summary_grand_total_text").assertIsDisplayed()
         composeTestRule.onNodeWithTag("bill_summary_amount_in_words").performScrollTo().assertIsDisplayed()
+
+        // Select customer party (no fake default party is pre-filled)
+        composeTestRule.onNodeWithTag("builder_lazy_column")
+            .performScrollToNode(hasTestTag("party_card_browse_all_btn"))
+        composeTestRule.onNodeWithTag("party_card_browse_all_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("party_picker_row_p_test2").performClick()
+        composeTestRule.waitForIdle()
 
         // 4. Tap primary Save CTA in StickyTotalBar and verify the builder closes and the saved bill is in the Billing list
         composeTestRule.onNodeWithTag("builder_save_btn").performClick()
@@ -1379,6 +1762,37 @@ class ExampleRobolectricTest {
         val currentThemeMode = androidx.compose.runtime.mutableStateOf(ThemeMode.LIGHT)
         val currentFontScale = androidx.compose.runtime.mutableStateOf(1.3f)
 
+        val segmentDocs = listOf(
+            TxnEntity(
+                id = "sale_101", companyId = "local", docType = SalesDocTypes.TAX_INVOICE,
+                docNumber = "INV/26-27/0001", txnDate = now, partyName = "Segment Sale Buyer",
+                grandTotalPaise = 1_180_00L, balanceAmountPaise = 1_180_00L, status = "Unpaid"
+            ),
+            TxnEntity(
+                id = "pur_101", companyId = "local", docType = SalesDocTypes.PURCHASE_BILL,
+                docNumber = "PUR/26-27/0001", txnDate = now, partyName = "Segment Supplier",
+                grandTotalPaise = 950_00L, balanceAmountPaise = 950_00L, status = "Unpaid"
+            ),
+            quotationDoc,
+            orderDoc,
+            TxnEntity(
+                id = "dc_101", companyId = "local", docType = SalesDocTypes.DELIVERY_CHALLAN,
+                docNumber = "DC/26-27/0001", txnDate = now, partyName = "Segment Dispatch Party",
+                grandTotalPaise = 500_00L, balanceAmountPaise = 0L, status = "Pending"
+            ),
+            TxnEntity(
+                id = "cn_101", companyId = "local", docType = SalesDocTypes.CREDIT_NOTE,
+                docNumber = "CN/26-27/0001", txnDate = now, partyName = "Segment Return Party",
+                grandTotalPaise = 200_00L, balanceAmountPaise = 0L, status = "Adjusted"
+            )
+        )
+        val segmentPayment = PaymentEntity(
+            id = "pay_101", companyId = "local", paymentNumber = "RCPT/26-27/0001",
+            paymentType = "PAYMENT_IN", paymentDate = now, partyId = "p1",
+            partyName = "Segment Payment Party", totalAmountPaise = 500_00L,
+            primaryMode = "UPI", status = "Adjusted", createdAt = now, updatedAt = now
+        )
+
         composeTestRule.setContent {
             val baseDensity = androidx.compose.ui.platform.LocalDensity.current
             androidx.compose.runtime.CompositionLocalProvider(
@@ -1395,6 +1809,8 @@ class ExampleRobolectricTest {
                             decimals = 2
                         ),
                         data = com.example.feature.sales.SalesScreenData(
+                            transactions = segmentDocs,
+                            payments = listOf(segmentPayment),
                             txnLinks = listOf(linkEntity)
                         )
                     )
@@ -1404,8 +1820,7 @@ class ExampleRobolectricTest {
 
         // Verify all 7 segments exist and render their DocumentCard rows cleanly in Light, Dark, and AMOLED at 1.3x font scale
         for (segIndex in 0..6) {
-            composeTestRule.onNodeWithTag("sales_billing_screen")
-                .performScrollToNode(hasTestTag("billing_segment_0"))
+            composeTestRule.onNodeWithTag("sales_billing_screen").performScrollToIndex(0)
             composeTestRule.onNodeWithTag("billing_segment_$segIndex").performScrollTo().performClick()
             composeTestRule.waitForIdle()
             composeTestRule.onNodeWithTag("sales_billing_screen")
@@ -1414,22 +1829,19 @@ class ExampleRobolectricTest {
             composeTestRule.onNodeWithTag("sales_billing_screen")
                 .performScrollToNode(hasTestTag("invoice_card_0"))
             composeTestRule.onNodeWithTag("invoice_card_0").assertIsDisplayed()
+
+            if (segIndex == 2) {
+                currentThemeMode.value = ThemeMode.DARK
+                composeTestRule.waitForIdle()
+                composeTestRule.onNodeWithTag("invoice_card_0").assertIsDisplayed()
+
+                currentThemeMode.value = ThemeMode.AMOLED
+                composeTestRule.waitForIdle()
+                composeTestRule.onNodeWithTag("invoice_card_0").assertIsDisplayed()
+
+                currentThemeMode.value = ThemeMode.LIGHT
+                composeTestRule.waitForIdle()
+            }
         }
-
-        // Switch to Quotations segment (index 2) and verify Dark & AMOLED themes at 1.3x font scale
-        composeTestRule.onNodeWithTag("sales_billing_screen")
-            .performScrollToNode(hasTestTag("billing_segment_0"))
-        composeTestRule.onNodeWithTag("billing_segment_2").performScrollTo().performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("sales_billing_screen")
-            .performScrollToNode(hasTestTag("invoice_card_0"))
-
-        currentThemeMode.value = ThemeMode.DARK
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("invoice_card_0").assertIsDisplayed()
-
-        currentThemeMode.value = ThemeMode.AMOLED
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("invoice_card_0").assertIsDisplayed()
     }
 }

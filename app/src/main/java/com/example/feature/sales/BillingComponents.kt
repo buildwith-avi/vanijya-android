@@ -716,6 +716,7 @@ fun PartyCard(
     onAttachBillPhoto: () -> Unit = {},
     onRemoveBillPhoto: () -> Unit = {},
     onOpenPartyPicker: (() -> Unit)? = null,
+    showPartyStateMissingHint: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val isPurchase = isPurchaseVariant(docType)
@@ -727,12 +728,20 @@ fun PartyCard(
     var showPosSelectorSheet by rememberSaveable { mutableStateOf(false) }
 
     val isIntraState = remember(supplierStateCode, placeOfSupplyStateCode, supplyTypeOverride) {
-        supplyTypeOverride == "AUTO" && supplierStateCode == placeOfSupplyStateCode
+        supplyTypeOverride == "AUTO" &&
+            supplierStateCode.isNotBlank() &&
+            (placeOfSupplyStateCode.isBlank() || supplierStateCode == placeOfSupplyStateCode)
     }
-    val posStateName = Validators.indianStateMap[placeOfSupplyStateCode] ?: "Maharashtra"
+    val posStateName = Validators.stateNameForCode(placeOfSupplyStateCode)
+    val posDisplayLabel = if (placeOfSupplyStateCode.isBlank()) {
+        "Not set"
+    } else {
+        Validators.formatStateDisplay(placeOfSupplyStateCode, posStateName)
+    }
     val posBadgeLabel = when {
-        supplyTypeOverride == "EXPORT_WITHOUT_TAX" -> "Export (0% LUT)"
+        supplyTypeOverride == "EXPORT_WITHOUT_TAX" || placeOfSupplyStateCode == Validators.OTHER_COUNTRY.code -> "Export (0% LUT)"
         supplyTypeOverride == "SEZ_WITH_TAX" -> "SEZ Supply (IGST)"
+        supplierStateCode.isBlank() -> "Business state not set"
         isIntraState -> "Intra-state (CGST + SGST)"
         else -> "Inter-state (IGST)"
     }
@@ -924,7 +933,11 @@ fun PartyCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "State: ${selectedParty.stateCode}-${selectedParty.stateName}",
+                                text = if (selectedParty.stateCode.isBlank()) {
+                                    "State: Not set"
+                                } else {
+                                    "State: ${Validators.formatStateDisplay(selectedParty.stateCode, selectedParty.stateName)}"
+                                },
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -960,13 +973,21 @@ fun PartyCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Place of supply: $placeOfSupplyStateCode-$posStateName",
+                    text = "Place of supply: $posDisplayLabel",
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
                     ),
                     color = MaterialTheme.colorScheme.onSurface
                 )
+                if (showPartyStateMissingHint) {
+                    Text(
+                        text = "Party state not set, treated as same state",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("builder_party_state_missing_hint")
+                    )
+                }
                 Spacer(modifier = Modifier.height(2.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1271,48 +1292,36 @@ fun PartyCard(
         }
     }
 
-    // Place of Supply & GST Supply Mode Selector Sheet
+    // Place of Supply & GST Supply Mode Selector Sheet (reuses StatePickerField for all Indian states/UTs + Other Territory + Export)
     if (showPosSelectorSheet) {
         GlassSheet(
             onDismissRequest = { showPosSelectorSheet = false },
             title = "Place of Supply & Tax Regime",
-            subtitle = "Same state as firm ($supplierStateCode) charges CGST + SGST; different state charges IGST"
-        ) {
-            Text(
-                text = "Select State / UT",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf(
-                    "27" to "27 - Maharashtra",
-                    "19" to "19 - West Bengal",
-                    "24" to "24 - Gujarat",
-                    "29" to "29 - Karnataka",
-                    "07" to "07 - Delhi",
-                    "33" to "33 - Tamil Nadu",
-                    "09" to "09 - Uttar Pradesh",
-                    "08" to "08 - Rajasthan",
-                    "36" to "36 - Telangana"
-                ).forEach { (code, label) ->
-                    val isIntra = code == supplierStateCode
-                    FilterChip(
-                        selected = placeOfSupplyStateCode == code && supplyTypeOverride == "AUTO",
-                        onClick = {
-                            onPlaceOfSupplyChange(code, "AUTO", isReverseCharge)
-                            showPosSelectorSheet = false
-                        },
-                        label = {
-                            Text("$label (${if (isIntra) "Intra: CGST+SGST" else "Inter: IGST"})")
-                        },
-                        colors = vanijyaFilterChipColors()
-                    )
-                }
+            subtitle = if (supplierStateCode.isNotBlank()) {
+                "Same state as firm (${Validators.formatStateDisplay(supplierStateCode)}) charges CGST + SGST; different state charges IGST"
+            } else {
+                "Set your business state in Business profile to determine CGST + SGST vs IGST"
             }
+        ) {
+            com.example.core.designsystem.StatePickerField(
+                stateCode = placeOfSupplyStateCode,
+                stateName = posStateName,
+                onStateSelected = { code, _ ->
+                    val nextSupply = if (code == Validators.OTHER_COUNTRY.code) {
+                        "EXPORT_WITHOUT_TAX"
+                    } else if (supplyTypeOverride == "EXPORT_WITHOUT_TAX" && code.isNotBlank()) {
+                        "AUTO"
+                    } else {
+                        supplyTypeOverride
+                    }
+                    onPlaceOfSupplyChange(code, nextSupply, isReverseCharge)
+                },
+                label = "Place of Supply (State / Territory)",
+                placeholder = "Select state",
+                includeOtherTerritory = true,
+                includeOtherCountry = true,
+                testTagPrefix = "pos_state"
+            )
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(

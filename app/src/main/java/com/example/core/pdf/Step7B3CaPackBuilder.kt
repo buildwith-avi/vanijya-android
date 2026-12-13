@@ -423,8 +423,8 @@ object Step7B3CaPackBuilder {
                         companyId = options.companyId,
                         effectiveFromMs = fyWindow.startMs,
                         gstin = input.company?.gstin.orEmpty(),
-                        stateCode = input.company?.stateCode.orEmpty().ifBlank { "27" },
-                        stateName = input.company?.stateName.orEmpty().ifBlank { "Maharashtra" },
+                        stateCode = input.company?.stateCode.orEmpty(),
+                        stateName = input.company?.stateName.orEmpty(),
                         updatedAt = System.currentTimeMillis()
                     )
                     val fullFyGstPeriod = GstPeriod(

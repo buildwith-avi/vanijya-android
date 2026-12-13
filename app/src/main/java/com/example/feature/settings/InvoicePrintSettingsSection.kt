@@ -528,34 +528,26 @@ internal fun generateSamplePreviewPdf(
     if (docType == SalesDocTypes.PAYMENT_IN || docType == SalesDocTypes.PAYMENT_OUT) {
         val isOut = docType == SalesDocTypes.PAYMENT_OUT
         val payment = PaymentEntity(
-            id = "sample_rcpt",
-            companyId = company?.id ?: "sample",
-            paymentNumber = if (isOut) "PAY/26-27/0019" else "RCPT/26-27/0042",
+            id = "preview_rcpt",
+            companyId = company?.id ?: "preview",
+            paymentNumber = if (isOut) "PAY/0001" else "RCPT/0001",
             paymentType = docType,
             paymentDate = now,
-            partyId = "sample_party",
-            partyName = if (isOut) "Bharat Paper Mills Pvt Ltd" else "Apex Packaging Industries",
-            totalAmountPaise = 23_600_00L,
-            primaryMode = if (isOut) "NEFT" else "UPI",
-            referenceNo = if (isOut) "NEFT26040198812" else "UTR431298765432",
-            notes = if (isOut) "Settled against supplier bills" else "Settled against GST Invoice"
+            partyId = "preview_party",
+            partyName = if (isOut) "Supplier Name" else "Customer Name",
+            totalAmountPaise = 11_800_00L,
+            primaryMode = if (isOut) "Bank Transfer" else "UPI",
+            referenceNo = "REF-0001",
+            notes = "Layout preview"
         )
         val allocations = listOf(
             PaymentAllocationEntity(
                 id = "alloc_1",
-                companyId = company?.id ?: "sample",
+                companyId = company?.id ?: "preview",
                 paymentId = payment.id,
                 txnId = "inv_1",
-                txnDocNumber = if (isOut) "PUR/26-27/0011" else "INV/26-27/0012",
-                allocatedAmountPaise = 15_000_00L
-            ),
-            PaymentAllocationEntity(
-                id = "alloc_2",
-                companyId = company?.id ?: "sample",
-                paymentId = payment.id,
-                txnId = "inv_2",
-                txnDocNumber = if (isOut) "PUR/26-27/0015" else "INV/26-27/0018",
-                allocatedAmountPaise = 8_600_00L
+                txnDocNumber = if (isOut) "PUR/0001" else "INV/0001",
+                allocatedAmountPaise = 11_800_00L
             )
         )
         return ThermalAndReceiptPdfGenerator.generatePaymentReceiptPdf(
@@ -571,23 +563,23 @@ internal fun generateSamplePreviewPdf(
 
     if (docType == PdfPrintSettings.DOC_TYPE_EXPENSE) {
         val expense = ExpenseEntity(
-            id = "sample_exp",
-            companyId = company?.id ?: "sample",
-            expenseNumber = "EXP/26-27/0014",
+            id = "preview_exp",
+            companyId = company?.id ?: "preview",
+            expenseNumber = "EXP/0001",
             expenseDate = now,
-            categoryName = "Office Electricity & Utilities",
-            amountPaise = 5_900_00L,
-            taxablePaise = 5_000_00L,
+            categoryName = "Utilities",
+            amountPaise = 1_180_00L,
+            taxablePaise = 1_000_00L,
             isGstEnabled = true,
             gstRateBps = 1800,
-            cgstPaise = 450_00L,
-            sgstPaise = 450_00L,
-            gstTotalPaise = 900_00L,
+            cgstPaise = 90_00L,
+            sgstPaise = 90_00L,
+            gstTotalPaise = 180_00L,
             itcEligible = true,
-            vendorName = "MSEDCL Power Supply",
+            vendorName = "Vendor Name",
             paymentMode = "UPI",
-            billNumber = "EB-2026-0411",
-            note = "Monthly warehouse electricity bill"
+            billNumber = "BILL-0001",
+            note = "Layout preview"
         )
         return ThermalAndReceiptPdfGenerator.generateExpenseVoucherPdf(
             context = context,
@@ -602,17 +594,17 @@ internal fun generateSamplePreviewPdf(
     if (docType == PdfPrintSettings.DOC_TYPE_CASH_IN || docType == PdfPrintSettings.DOC_TYPE_CASH_OUT) {
         val isIn = docType == PdfPrintSettings.DOC_TYPE_CASH_IN
         val cashEntry = CashEntryEntity(
-            id = "sample_cash",
-            companyId = company?.id ?: "sample",
-            entryNumber = if (isIn) "CI/26-27/0008" else "CO/26-27/0009",
+            id = "preview_cash",
+            companyId = company?.id ?: "preview",
+            entryNumber = if (isIn) "CI/0001" else "CO/0001",
             entryDate = now,
             direction = if (isIn) "IN" else "OUT",
             entryType = "MANUAL",
-            amountPaise = 12_500_00L,
-            category = if (isIn) "Counter Cash Receipt" else "Petty Cash Advance",
-            partyName = if (isIn) "Kaveri Supermart" else "Ramesh Logistics",
-            referenceNo = "CSH-REF-104",
-            note = if (isIn) "Counter cash received" else "Freight & loading cash paid"
+            amountPaise = 5_000_00L,
+            category = if (isIn) "Cash Receipt" else "Cash Expense",
+            partyName = if (isIn) "Customer Name" else "Supplier Name",
+            referenceNo = "REF-0001",
+            note = "Layout preview"
         )
         return ThermalAndReceiptPdfGenerator.generateCashVoucherPdf(
             context = context,
@@ -624,80 +616,65 @@ internal fun generateSamplePreviewPdf(
         ).file
     }
 
+    val stateCode = company?.stateCode.orEmpty()
+    val stateName = company?.stateName.orEmpty()
     val txn = TxnEntity(
-        id = "sample_txn",
-        companyId = company?.id ?: "sample",
+        id = "preview_txn",
+        companyId = company?.id ?: "preview",
         docType = docType,
-        docNumber = "${SalesDocTypes.defaultPrefix(docType)}0042",
+        docNumber = "${SalesDocTypes.defaultPrefix(docType)}0001",
         txnDate = now,
         dueDate = now + 15L * 86_400_000L,
-        partyId = "sample_party",
-        partyName = "Apex Packaging Industries",
-        partyPhone = "+91 98201 44556",
-        partyGstin = "27AABCA8055R1Z2",
-        billingAddress = "Plot 14, MIDC Industrial Area, Andheri East, Mumbai 400093",
-        shippingAddress = "Warehouse B-7, Bhiwandi Logistics Park, Thane 421302",
-        placeOfSupplyStateCode = "27",
-        placeOfSupplyStateName = "Maharashtra",
+        partyId = "preview_party",
+        partyName = "Customer Name",
+        partyPhone = "",
+        partyGstin = "",
+        billingAddress = "Billing Address",
+        shippingAddress = "Shipping Address",
+        placeOfSupplyStateCode = stateCode,
+        placeOfSupplyStateName = stateName,
         supplyType = "INTRA_STATE",
         classification = "B2B",
-        grossSubtotalPaise = 20_500_00L,
-        lineDiscountTotalPaise = 500_00L,
-        taxableSubtotalPaise = 20_000_00L,
-        cgstTotalPaise = 1_800_00L,
-        sgstTotalPaise = 1_800_00L,
-        totalTaxPaise = 3_600_00L,
-        grandTotalPaise = 23_600_00L,
-        paidAmountPaise = 10_000_00L,
-        balanceAmountPaise = 13_600_00L,
-        status = "Partial",
-        notes = "Sample invoice preview",
+        grossSubtotalPaise = 10_000_00L,
+        lineDiscountTotalPaise = 0L,
+        taxableSubtotalPaise = 10_000_00L,
+        cgstTotalPaise = 900_00L,
+        sgstTotalPaise = 900_00L,
+        totalTaxPaise = 1_800_00L,
+        grandTotalPaise = 11_800_00L,
+        paidAmountPaise = 0L,
+        balanceAmountPaise = 11_800_00L,
+        status = "Unpaid",
+        notes = "Invoice template preview",
         termsText = settings.defaultTermsText
     )
     val lines = listOf(
         TxnLineEntity(
             id = "ln1", companyId = txn.companyId, txnId = txn.id, lineIndex = 0,
-            itemId = "it1", itemName = "Corrugated Master Carton 5-Ply (Heavy Duty)",
-            hsnSacCode = "4819", qty = 100L, unit = "PCS", unitPricePaise = 125_00L,
-            discountPaise = 500_00L, taxablePaise = 12_000_00L, taxRateBps = 1800,
-            cgstPaise = 1_080_00L, sgstPaise = 1_080_00L, lineTotalPaise = 14_160_00L,
-            batchNumber = "B26-NOV"
+            itemId = "it1", itemName = "Item 1",
+            hsnSacCode = "9983", qty = 1L, unit = "PCS", unitPricePaise = 6_000_00L,
+            discountPaise = 0L, taxablePaise = 6_000_00L, taxRateBps = 1800,
+            cgstPaise = 540_00L, sgstPaise = 540_00L, lineTotalPaise = 7_080_00L
         ),
         TxnLineEntity(
             id = "ln2", companyId = txn.companyId, txnId = txn.id, lineIndex = 1,
-            itemId = "it2", itemName = "BOPP Self-Adhesive Packaging Tape 48mm",
-            hsnSacCode = "3919", qty = 80L, unit = "ROLL", unitPricePaise = 100_00L,
-            discountPaise = 0L, taxablePaise = 8_000_00L, taxRateBps = 1800,
-            cgstPaise = 720_00L, sgstPaise = 720_00L, lineTotalPaise = 9_440_00L,
-            serialNumbersCsv = "TP-01..TP-80"
+            itemId = "it2", itemName = "Item 2",
+            hsnSacCode = "9983", qty = 2L, unit = "PCS", unitPricePaise = 2_000_00L,
+            discountPaise = 0L, taxablePaise = 4_000_00L, taxRateBps = 1800,
+            cgstPaise = 360_00L, sgstPaise = 360_00L, lineTotalPaise = 4_720_00L
         )
     )
     val taxLines = listOf(
         TxnTaxLineEntity(
             id = "tx1", companyId = txn.companyId, txnId = txn.id,
-            hsnSacCode = "4819", taxRateBps = 1800, taxablePaise = 12_000_00L,
-            cgstPaise = 1_080_00L, sgstPaise = 1_080_00L, totalTaxPaise = 2_160_00L
-        ),
-        TxnTaxLineEntity(
-            id = "tx2", companyId = txn.companyId, txnId = txn.id,
-            hsnSacCode = "3919", taxRateBps = 1800, taxablePaise = 8_000_00L,
-            cgstPaise = 720_00L, sgstPaise = 720_00L, totalTaxPaise = 1_440_00L
+            hsnSacCode = "9983", taxRateBps = 1800, taxablePaise = 10_000_00L,
+            cgstPaise = 900_00L, sgstPaise = 900_00L, totalTaxPaise = 1_800_00L
         )
     )
     val extra = InvoicePdfExtraDetails(
-        vehicleNo = "MH-04-DK-8821",
-        driverName = "Ramesh Yadav",
-        transport = "VRL Logistics",
-        poNumber = "PO-2026-109",
-        originalInvoiceNo = "INV/26-27/0019",
-        originalInvoiceDate = now - 5L * 86_400_000L,
-        reason = "Damaged goods returned",
-        einvoiceIrn = if (docType == SalesDocTypes.TAX_INVOICE) "a4f8c1d092b47f1e883c91a45c6b0e12d34f567890abcdef1234567890abcdef" else "",
-        einvoiceAckNo = if (docType == SalesDocTypes.TAX_INVOICE) "112610045678901" else "",
-        einvoiceAckDateMs = if (docType == SalesDocTypes.TAX_INVOICE) now else 0L,
-        einvoiceSignedQr = if (docType == SalesDocTypes.TAX_INVOICE) "IRP-SIGNED-QR-SAMPLE-27AABCA8055R1Z2" else "",
-        ewayBillNo = if (docType == SalesDocTypes.TAX_INVOICE || docType == SalesDocTypes.DELIVERY_CHALLAN) "181004567890" else "",
-        ewayValidUntilMs = if (docType == SalesDocTypes.TAX_INVOICE || docType == SalesDocTypes.DELIVERY_CHALLAN) now + 2L * 86_400_000L else 0L
+        poNumber = "PO-0001",
+        originalInvoiceNo = "INV/0001",
+        originalInvoiceDate = now
     )
     return VanijyaDocumentPdfRouter.generateDocumentPdf(
         context = context,

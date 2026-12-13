@@ -53,7 +53,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.database.CompanyEntity
 import com.example.core.database.DataIntegrityReport
-import com.example.core.database.SampleBusinessSeeder
 import com.example.core.designsystem.GlassCard
 import com.example.core.designsystem.StatusChip
 import com.example.core.designsystem.VanijyaButton
@@ -68,7 +67,7 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 // ============================================================================
-// 1. DATA INTEGRITY, REPAIR & SAMPLE BUSINESS SUB-SCREEN
+// 1. DATA INTEGRITY & REPAIR SUB-SCREEN
 // ============================================================================
 
 @Composable
@@ -82,26 +81,18 @@ fun DataIntegritySubScreen(
     onRunDiagnostics: () -> Unit,
     onRepairBalancesAndOrphans: ((Boolean, String) -> Unit) -> Unit,
     onRebuildSearchIndexes: ((Boolean, String) -> Unit) -> Unit,
-    onOptimizeDatabase: ((Boolean, String) -> Unit) -> Unit,
-    onLoadSampleBusiness: ((Boolean, String) -> Unit) -> Unit,
-    onDeleteSampleBusiness: ((Boolean, String) -> Unit) -> Unit,
-    onSwitchToSampleBusiness: () -> Unit
+    onOptimizeDatabase: ((Boolean, String) -> Unit) -> Unit
 ) {
     val snackbar = rememberVanijyaSnackbarController()
     var isBusy by remember { mutableStateOf(false) }
-
-    val hasSampleBusiness = remember(companies) {
-        companies.any { SampleBusinessSeeder.isSampleCompany(it.id) }
-    }
-    val isCurrentlyOnSample = SampleBusinessSeeder.isSampleCompany(activeCompanyId)
 
     LaunchedEffect(activeCompanyId) {
         if (integrityReport == null) onRunDiagnostics()
     }
 
     SettingsSubScreenScaffold(
-        title = "Data Integrity & Sample Data",
-        subtitle = "SQLite health checks, ledger repair, FTS4 rebuild & demo firm",
+        title = "Data Integrity & Repair",
+        subtitle = "SQLite health checks, ledger repair & FTS4 search rebuild",
         showBackButton = showBackButton,
         onBack = onBack,
         listState = listState,
@@ -259,83 +250,6 @@ fun DataIntegritySubScreen(
                             }
                         }
                     )
-                }
-            }
-        }
-
-        // 3. Isolated Sample Business Loader
-        item(key = "sample_business_card") {
-            SettingsGroupCard(sectionTitle = "Try With Sample Business", contentPadding = PaddingValues(16.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Science,
-                            contentDescription = "Sample business",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = SampleBusinessSeeder.SAMPLE_COMPANY_NAME,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Explore invoices, GST, stock, barcode labels, staff & follow-ups in a separate demo firm. Never mixes with your real business data.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    if (!hasSampleBusiness) {
-                        VanijyaButton(
-                            text = "Load Sample Business",
-                            icon = Icons.Default.Science,
-                            enabled = !isBusy,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("sample_business_load_btn"),
-                            onClick = {
-                                isBusy = true
-                                onLoadSampleBusiness { ok, msg ->
-                                    isBusy = false
-                                    snackbar.show(msg, if (ok) VanijyaSnackbarType.SUCCESS else VanijyaSnackbarType.ERROR)
-                                }
-                            }
-                        )
-                    } else {
-                        if (!isCurrentlyOnSample) {
-                            VanijyaButton(
-                                text = "Switch to Sample Business",
-                                icon = Icons.AutoMirrored.Filled.OpenInNew,
-                                enabled = !isBusy,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("sample_business_switch_btn"),
-                                onClick = {
-                                    onSwitchToSampleBusiness()
-                                    snackbar.show("Switched to Sample Business", VanijyaSnackbarType.INFO)
-                                }
-                            )
-                        }
-                        VanijyaButton(
-                            text = "Delete Sample Business",
-                            icon = Icons.Default.DeleteOutline,
-                            isOutlined = true,
-                            enabled = !isBusy,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("sample_business_delete_btn"),
-                            onClick = {
-                                isBusy = true
-                                onDeleteSampleBusiness { ok, msg ->
-                                    isBusy = false
-                                    snackbar.show(msg, if (ok) VanijyaSnackbarType.SUCCESS else VanijyaSnackbarType.ERROR)
-                                }
-                            }
-                        )
-                    }
                 }
             }
         }
@@ -550,11 +464,11 @@ object OfflineHelpCatalog {
             title = "Check Database Integrity, Repair Balances & Rebuild Search",
             summary = "Run built-in SQLite health checks and fix ledger or FTS4 search index drift safely.",
             steps = listOf(
-                "Open Settings > Data > Data Integrity & Sample Data.",
+                "Open Settings > Data > Data Integrity & Repair.",
                 "Tap Run Integrity Check to run SQLite PRAGMA integrity_check, foreign key verification, and party/stock ledger reconciliation.",
                 "Use Repair Ledger Balances or Rebuild Global Search Indexes if any mismatch is reported."
             ),
-            keywords = "integrity repair mismatch reconcile sqlite fts4 search rebuild vacuum optimize sample data",
+            keywords = "integrity repair mismatch reconcile sqlite fts4 search rebuild vacuum optimize",
             actionLabel = "Open Integrity Tools",
             actionRoute = "settings_dest:DATA_INTEGRITY"
         ),

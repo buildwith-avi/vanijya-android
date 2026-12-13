@@ -210,13 +210,20 @@ object AutoBackupPasswordVault {
                 .putString(KEY_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
                 .remove(KEY_FALLBACK)
                 .commit()
-        } catch (_: Throwable) {
-            // Headless JVM / Robolectric fallback where AndroidKeyStore provider is stubbed
-            prefs.edit()
-                .putString(KEY_FALLBACK, Base64.encodeToString(plainBytes, Base64.NO_WRAP))
-                .remove(KEY_CIPHER)
-                .remove(KEY_IV)
-                .commit()
+        } catch (err: Throwable) {
+            if (android.os.Build.FINGERPRINT.equals("robolectric", ignoreCase = true)) {
+                // Strictly restricted to Robolectric JVM tests where AndroidKeyStore is stubbed
+                prefs.edit()
+                    .putString(KEY_FALLBACK, Base64.encodeToString(plainBytes, Base64.NO_WRAP))
+                    .remove(KEY_CIPHER)
+                    .remove(KEY_IV)
+                    .commit()
+            } else {
+                throw com.example.core.security.VaultKeystoreException(
+                    "Unable to save auto-backup password in Android Keystore.",
+                    err
+                )
+            }
         } finally {
             plainBytes.fill(0)
         }
@@ -242,6 +249,7 @@ object AutoBackupPasswordVault {
                 chars
             }.getOrNull()
         }
+        if (!android.os.Build.FINGERPRINT.equals("robolectric", ignoreCase = true)) return null
         val fb = prefs.getString(KEY_FALLBACK, null) ?: return null
         val plainBytes = Base64.decode(fb, Base64.NO_WRAP)
         val chars = String(plainBytes, StandardCharsets.UTF_8).toCharArray()
@@ -252,8 +260,10 @@ object AutoBackupPasswordVault {
     @Synchronized
     fun hasSavedPassword(context: Context): Boolean {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return (!prefs.getString(KEY_CIPHER, null).isNullOrBlank() &&
-            !prefs.getString(KEY_IV, null).isNullOrBlank()) ||
+        val hasKeystoreWrapped = !prefs.getString(KEY_CIPHER, null).isNullOrBlank() &&
+            !prefs.getString(KEY_IV, null).isNullOrBlank()
+        if (hasKeystoreWrapped) return true
+        return android.os.Build.FINGERPRINT.equals("robolectric", ignoreCase = true) &&
             !prefs.getString(KEY_FALLBACK, null).isNullOrBlank()
     }
 
@@ -263,6 +273,12 @@ object AutoBackupPasswordVault {
             .edit()
             .clear()
             .commit()
+        runCatching {
+            val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            if (keyStore.containsAlias(KEY_ALIAS)) {
+                keyStore.deleteEntry(KEY_ALIAS)
+            }
+        }
     }
 
     private fun getOrCreateSecretKey(): SecretKey {

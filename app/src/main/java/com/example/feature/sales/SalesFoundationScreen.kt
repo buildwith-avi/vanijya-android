@@ -476,6 +476,7 @@ data class SalesScreenCallbacks(
     val onQuickAddParty: (PartyEntity, List<PartyAddressEntity>, List<PartyCustomFieldEntity>) -> Unit = { _, _, _ -> },
     val onConsumeLaunchAction: () -> Unit = {},
     val onNavigateToStock: () -> Unit = {},
+    val onOpenBusinessProfile: () -> Unit = {},
     val onSaveEinvoiceInfo: (EinvoiceInfoEntity, (EinvoiceInfoEntity) -> Unit) -> Unit = { e, cb -> cb(e) },
     val onSaveEwayInfo: (EwayInfoEntity, (EwayInfoEntity) -> Unit) -> Unit = { e, cb -> cb(e) },
     val onSaveTdsEntry: (TdsEntryEntity) -> Unit = {}
@@ -530,6 +531,7 @@ fun SalesFoundationScreen(
     val onQuickAddParty = callbacks.onQuickAddParty
     val onConsumeLaunchAction = callbacks.onConsumeLaunchAction
     val onNavigateToStock = callbacks.onNavigateToStock
+    val onOpenBusinessProfile = callbacks.onOpenBusinessProfile
 
     val context = LocalContext.current
     val glass = LocalVanijyaGlass.current
@@ -856,194 +858,8 @@ fun SalesFoundationScreen(
         }
     }
 
-    // Fallback in-memory preview list when rendered in standalone preview/test without Room seed
-    val localFallbackDocs = remember(invoicePrefix) {
-        mutableStateListOf(
-            TxnEntity(
-                id = "fallback_1",
-                companyId = "local",
-                docType = SalesDocTypes.TAX_INVOICE,
-                docNumber = "${invoicePrefix}0001",
-                txnDate = System.currentTimeMillis(),
-                dueDate = System.currentTimeMillis() + 15 * 86_400_000L,
-                partyName = "Mehta Kirana & Traders",
-                partyGstin = "27AAPFM3456D1Z9",
-                placeOfSupplyStateCode = "27",
-                placeOfSupplyStateName = "Maharashtra",
-                classification = "B2B",
-                taxableSubtotalPaise = 28_500_00L,
-                cgstTotalPaise = 712_50L,
-                sgstTotalPaise = 712_50L,
-                totalTaxPaise = 1_425_00L,
-                grandTotalPaise = 29_925_00L,
-                paidAmountPaise = 29_925_00L,
-                balanceAmountPaise = 0L,
-                totalCostPaise = 24_000_00L,
-                grossProfitPaise = 4_500_00L,
-                status = "Paid",
-                amountInWords = IndianNumberToWords.toCurrencyWords(Money(29_925_00L))
-            ),
-            TxnEntity(
-                id = "fallback_2",
-                companyId = "local",
-                docType = SalesDocTypes.TAX_INVOICE,
-                docNumber = "${invoicePrefix}0002",
-                txnDate = System.currentTimeMillis() - 86_400_000L,
-                dueDate = System.currentTimeMillis() + 10 * 86_400_000L,
-                partyName = "Shree Balaji Distributors",
-                partyGstin = "27AABCS9876G1Z3",
-                placeOfSupplyStateCode = "27",
-                placeOfSupplyStateName = "Maharashtra",
-                classification = "B2B",
-                taxableSubtotalPaise = 38_214_28L,
-                cgstTotalPaise = 2_292_86L,
-                sgstTotalPaise = 2_292_86L,
-                totalTaxPaise = 4_585_72L,
-                grandTotalPaise = 42_800_00L,
-                paidAmountPaise = 20_000_00L,
-                balanceAmountPaise = 22_800_00L,
-                totalCostPaise = 34_200_00L,
-                grossProfitPaise = 4_014_28L,
-                status = "Partial",
-                amountInWords = IndianNumberToWords.toCurrencyWords(Money(42_800_00L))
-            ),
-            TxnEntity(
-                id = "fallback_purchase_1",
-                companyId = "local",
-                docType = SalesDocTypes.PURCHASE_BILL,
-                docNumber = "PUR/26-27/0001",
-                txnDate = System.currentTimeMillis() - 86_400_000L,
-                dueDate = System.currentTimeMillis() + 14 * 86_400_000L,
-                partyName = "Annapurna Agro Mills Pvt Ltd",
-                partyGstin = "27AABCA1122K1Z5",
-                placeOfSupplyStateCode = "27",
-                placeOfSupplyStateName = "Maharashtra",
-                classification = "B2B",
-                taxableSubtotalPaise = 50_000_00L,
-                cgstTotalPaise = 1_250_00L,
-                sgstTotalPaise = 1_250_00L,
-                totalTaxPaise = 2_500_00L,
-                grandTotalPaise = 52_500_00L,
-                paidAmountPaise = 12_500_00L,
-                balanceAmountPaise = 40_000_00L,
-                status = "Partial",
-                amountInWords = IndianNumberToWords.toCurrencyWords(Money(52_500_00L))
-            ),
-            TxnEntity(
-                id = "fallback_3",
-                companyId = "local",
-                docType = SalesDocTypes.ESTIMATE,
-                docNumber = "EST/26-27/0001",
-                txnDate = System.currentTimeMillis() - 2 * 86_400_000L,
-                dueDate = System.currentTimeMillis() + 7 * 86_400_000L,
-                partyName = "Apex Packaging Industries",
-                partyGstin = "27AADCK9012C1Z9",
-                placeOfSupplyStateCode = "27",
-                placeOfSupplyStateName = "Maharashtra",
-                classification = "B2B",
-                taxableSubtotalPaise = 32_000_00L,
-                cgstTotalPaise = 1_920_00L,
-                sgstTotalPaise = 1_920_00L,
-                totalTaxPaise = 3_840_00L,
-                grandTotalPaise = 35_840_00L,
-                paidAmountPaise = 0L,
-                balanceAmountPaise = 35_840_00L,
-                status = "Open",
-                amountInWords = IndianNumberToWords.toCurrencyWords(Money(35_840_00L))
-            ),
-            TxnEntity(
-                id = "fallback_order_1",
-                companyId = "local",
-                docType = SalesDocTypes.SALE_ORDER,
-                docNumber = "SO/26-27/0001",
-                txnDate = System.currentTimeMillis() - 2 * 86_400_000L,
-                dueDate = System.currentTimeMillis() + 5 * 86_400_000L,
-                partyName = "Kaveri Supermart",
-                partyGstin = "27AADCK9012C1Z9",
-                placeOfSupplyStateCode = "27",
-                placeOfSupplyStateName = "Maharashtra",
-                classification = "B2B",
-                taxableSubtotalPaise = 18_000_00L,
-                cgstTotalPaise = 1_620_00L,
-                sgstTotalPaise = 1_620_00L,
-                totalTaxPaise = 3_240_00L,
-                grandTotalPaise = 21_240_00L,
-                paidAmountPaise = 0L,
-                balanceAmountPaise = 21_240_00L,
-                status = "Pending",
-                amountInWords = IndianNumberToWords.toCurrencyWords(Money(21_240_00L))
-            ),
-            TxnEntity(
-                id = "fallback_challan_1",
-                companyId = "local",
-                docType = SalesDocTypes.DELIVERY_CHALLAN,
-                docNumber = "DC/26-27/0001",
-                txnDate = System.currentTimeMillis() - 3 * 86_400_000L,
-                dueDate = System.currentTimeMillis() + 3 * 86_400_000L,
-                partyName = "Patel Hardware & Electricals",
-                partyGstin = "27AAJCP5566M1Z1",
-                placeOfSupplyStateCode = "27",
-                placeOfSupplyStateName = "Maharashtra",
-                classification = "B2B",
-                taxableSubtotalPaise = 12_500_00L,
-                cgstTotalPaise = 1_125_00L,
-                sgstTotalPaise = 1_125_00L,
-                totalTaxPaise = 2_250_00L,
-                grandTotalPaise = 14_750_00L,
-                paidAmountPaise = 0L,
-                balanceAmountPaise = 0L,
-                status = "Pending",
-                amountInWords = IndianNumberToWords.toCurrencyWords(Money(14_750_00L))
-            ),
-            TxnEntity(
-                id = "fallback_return_1",
-                companyId = "local",
-                docType = SalesDocTypes.CREDIT_NOTE,
-                docNumber = "CN/26-27/0001",
-                txnDate = System.currentTimeMillis() - 4 * 86_400_000L,
-                dueDate = 0L,
-                partyName = "Mehta Kirana & Traders",
-                partyGstin = "27AAPFM3456D1Z9",
-                placeOfSupplyStateCode = "27",
-                placeOfSupplyStateName = "Maharashtra",
-                classification = "B2B",
-                taxableSubtotalPaise = 2_850_00L,
-                cgstTotalPaise = 71_25L,
-                sgstTotalPaise = 71_25L,
-                totalTaxPaise = 142_50L,
-                grandTotalPaise = 2_992_50L,
-                paidAmountPaise = 2_992_50L,
-                balanceAmountPaise = 0L,
-                status = "Adjusted",
-                amountInWords = IndianNumberToWords.toCurrencyWords(Money(2_992_50L))
-            )
-        )
-    }
-
-    val localFallbackPayments = remember {
-        mutableStateListOf(
-            PaymentEntity(
-                id = "fallback_pay_1",
-                companyId = "local",
-                paymentNumber = "RCPT/26-27/0001",
-                paymentType = "PAYMENT_IN",
-                paymentDate = System.currentTimeMillis(),
-                partyId = "local_party_1",
-                partyName = "Mehta Kirana & Traders",
-                totalAmountPaise = 29_925_00L,
-                discountPaise = 0L,
-                unallocatedAdvancePaise = 0L,
-                primaryMode = "UPI",
-                modesSplitJson = "UPI:2992500",
-                referenceNo = "UPI-4321987654",
-                status = "Adjusted",
-                notes = "Bill-to-bill settlement"
-            )
-        )
-    }
-
-    val effectiveTxns = if (transactions.isNotEmpty()) transactions else localFallbackDocs
-    val effectivePayments = if (payments.isNotEmpty()) payments else localFallbackPayments
+    val effectiveTxns = transactions
+    val effectivePayments = payments
     val currentSegmentName = segments[selectedSegment.coerceIn(0, segments.lastIndex)]
     val nowMs = System.currentTimeMillis()
 
@@ -1745,13 +1561,32 @@ fun SalesFoundationScreen(
                                     }
                                 } else null,
                                 onDuplicateClick = {
+                                    val newTxnId = UUID.randomUUID().toString()
                                     val copyDoc = doc.copy(
-                                        id = UUID.randomUUID().toString(),
+                                        id = newTxnId,
                                         docNumber = "${doc.docNumber}-COPY",
                                         txnDate = System.currentTimeMillis()
                                     )
-                                    localFallbackDocs.add(0, copyDoc)
-                                    activeBanner = "✓ Duplicated ${doc.docNumber} as ${copyDoc.docNumber}"
+                                    val copiedLines = txnLines.filter { it.txnId == doc.id }.map {
+                                        it.copy(id = UUID.randomUUID().toString(), txnId = newTxnId)
+                                    }
+                                    val copiedCharges = txnCharges.filter { it.txnId == doc.id }.map {
+                                        it.copy(id = UUID.randomUUID().toString(), txnId = newTxnId)
+                                    }
+                                    val copiedTaxes = txnTaxLines.filter { it.txnId == doc.id }.map {
+                                        it.copy(id = UUID.randomUUID().toString(), txnId = newTxnId)
+                                    }
+                                    onSaveOrUpdateDocument(
+                                        copyDoc,
+                                        copiedLines,
+                                        copiedCharges,
+                                        copiedTaxes,
+                                        null,
+                                        null,
+                                        0L,
+                                        ""
+                                    )
+                                    activeBanner = "Duplicated ${doc.docNumber} as ${copyDoc.docNumber}"
                                 },
                                 onPrintClick = printPdfAction,
                                 onDownloadPdfClick = downloadPdfAction,
@@ -1864,22 +1699,21 @@ fun SalesFoundationScreen(
             mutableStateOf(
                 editingTxn?.partyName
                     ?: activeParties.firstOrNull()?.name
-                    ?: "Rajesh Traders"
+                    ?: ""
             )
         }
         var customPartyGstin by remember(editingTxnId) {
             mutableStateOf(
                 editingTxn?.partyGstin
                     ?: activeParties.firstOrNull()?.gstin
-                    ?: "27AABCU9603R1ZM"
+                    ?: ""
             )
         }
-        var placeOfSupplyStateCode by remember(editingTxnId) {
+        var placeOfSupplyStateCode by remember(editingTxnId, activeCompany?.stateCode) {
             mutableStateOf(
                 editingTxn?.placeOfSupplyStateCode
-                    ?: activeParties.firstOrNull()?.stateCode
-                    ?: activeCompany?.stateCode
-                    ?: "27"
+                    ?: activeParties.firstOrNull()?.stateCode?.takeIf { it.isNotBlank() }
+                    ?: activeCompany?.stateCode.orEmpty()
             )
         }
         var paymentTerms by remember(editingTxnId) { mutableStateOf(editingTxn?.paymentTerms ?: "15 Days Credit") }
@@ -2046,20 +1880,6 @@ fun SalesFoundationScreen(
                             batchNumber = firstBatch?.batchNumber ?: ""
                         )
                     )
-                } else {
-                    list.add(
-                        BillingDraftLineItem(
-                            itemId = "",
-                            itemName = "India Gate Classic Basmati Rice (25kg Bag)",
-                            itemCode = "SKU-RICE-25",
-                            hsnSacCode = "1006",
-                            unit = "BAG",
-                            qty = 2L,
-                            unitPricePaise = 2_850_00L,
-                            purchaseCostPaise = 2_400_00L,
-                            taxRateBps = 500
-                        )
-                    )
                 }
             }
             list
@@ -2146,8 +1966,19 @@ fun SalesFoundationScreen(
             }
         }
 
-        val supplierStateCode = activeCompany?.stateCode?.ifBlank { "27" } ?: "27"
+        val supplierStateCode = activeCompany?.stateCode.orEmpty().trim()
         val isComposition = activeCompany?.gstMode == "COMPOSITION" || selectedDocType == SalesDocTypes.BILL_OF_SUPPLY
+        val isNonGstBusiness = activeCompany?.gstMode == "NON_GST"
+        val isGstTaxDocument = selectedDocType in setOf(
+            SalesDocTypes.TAX_INVOICE,
+            SalesDocTypes.CASH_SALE,
+            SalesDocTypes.PURCHASE_BILL,
+            SalesDocTypes.CREDIT_NOTE,
+            SalesDocTypes.DEBIT_NOTE,
+            SalesDocTypes.PROFORMA
+        )
+        val requiresBusinessStateForGst = !isNonGstBusiness && isGstTaxDocument && supplierStateCode.isBlank()
+        val effectivePlaceOfSupplyCode = placeOfSupplyStateCode.trim().ifBlank { supplierStateCode }
         val forcedSupplyType = when (isExportOrSez) {
             "EXPORT_WITHOUT_TAX" -> GstSupplyType.EXPORT_WITHOUT_TAX
             "SEZ_WITH_TAX" -> GstSupplyType.SEZ_WITH_TAX
@@ -2156,7 +1987,7 @@ fun SalesFoundationScreen(
 
         val gstInput = remember(
             supplierStateCode,
-            placeOfSupplyStateCode,
+            effectivePlaceOfSupplyCode,
             customPartyGstin,
             isComposition,
             isReverseCharge,
@@ -2175,7 +2006,7 @@ fun SalesFoundationScreen(
 
             GstDocumentInput(
                 supplierStateCode = supplierStateCode,
-                placeOfSupplyStateCode = placeOfSupplyStateCode,
+                placeOfSupplyStateCode = effectivePlaceOfSupplyCode,
                 partyGstin = customPartyGstin,
                 isCompositionScheme = isComposition,
                 isReverseCharge = isReverseCharge,
@@ -2300,6 +2131,12 @@ fun SalesFoundationScreen(
             saveLambda@{ saveMode: String, ignoreNegativeStock: Boolean ->
                 validationError = null
 
+                // 0. Block saving a GST invoice when business state is unset
+                if (saveMode != "SAVE_AS_DRAFT" && requiresBusinessStateForGst) {
+                    validationError = "Set your business state to calculate GST before saving this invoice."
+                    return@saveLambda
+                }
+
                 // 1. Validate Party Missing (except Cash Sale or Draft)
                 val isCashDoc = selectedDocType == SalesDocTypes.CASH_SALE || isCashSaleToggle
                 if (saveMode != "SAVE_AS_DRAFT" && !isCashDoc && customPartyName.trim().isBlank()) {
@@ -2360,7 +2197,8 @@ fun SalesFoundationScreen(
                     receivedPaise > 0L -> "Partial"
                     else -> "Unpaid"
                 }
-                val posStateName = Validators.indianStateMap[placeOfSupplyStateCode] ?: "Maharashtra"
+                val resolvedPosCode = effectivePlaceOfSupplyCode
+                val posStateName = Validators.stateNameForCode(resolvedPosCode)
                 val formattedCustomDocNo = "${docPrefix.ifBlank { SalesDocTypes.defaultPrefix(selectedDocType) }}${docSequenceNumber.toString().padStart(4, '0')}"
                 val finalDocNo = editingTxn?.docNumber?.takeIf { it.isNotBlank() }
                     ?: if (transactions.isEmpty()) formattedCustomDocNo else ""
@@ -2394,7 +2232,7 @@ fun SalesFoundationScreen(
                     partyName = customPartyName.trim().ifBlank { "Cash / Walk-in Customer" },
                     partyGstin = customPartyGstin.trim(),
                     partyPhone = selectedPartyEntity?.phone ?: "",
-                    placeOfSupplyStateCode = placeOfSupplyStateCode,
+                    placeOfSupplyStateCode = resolvedPosCode,
                     placeOfSupplyStateName = posStateName,
                     supplyType = gstResult.supplyType.name,
                     classification = gstResult.classification.name,
@@ -2516,15 +2354,6 @@ fun SalesFoundationScreen(
                 }
 
                 lastUsedPaymentMode = receivedPaymentMode
-
-                if (transactions.isEmpty()) {
-                    val existingIdx = localFallbackDocs.indexOfFirst { it.id == header.id }
-                    if (existingIdx >= 0) {
-                        localFallbackDocs[existingIdx] = header
-                    } else {
-                        localFallbackDocs.add(0, header)
-                    }
-                }
                 val bankIdForDoc = if (receivedPaymentMode.equals("Cash", ignoreCase = true)) {
                     ""
                 } else {
@@ -2775,6 +2604,53 @@ fun SalesFoundationScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    // Missing Business State Banner for GST invoices
+                    if (requiresBusinessStateForGst) {
+                        item {
+                            SectionCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("builder_missing_business_state_banner"),
+                                cornerRadius = 18.dp,
+                                accentBorderColor = MaterialTheme.colorScheme.error,
+                                contentPadding = PaddingValues(14.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.WarningAmber,
+                                        contentDescription = "Business state missing",
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Set your business state to calculate GST",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                        Text(
+                                            text = "Required to determine CGST + SGST vs IGST before saving a GST invoice.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(10.dp))
+                                VanijyaButton(
+                                    text = "Open Business profile",
+                                    onClick = {
+                                        showDocBuilderSheet = false
+                                        onOpenBusinessProfile()
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    testTag = "builder_open_business_profile_btn"
+                                )
+                            }
+                        }
+                    }
+
                     // Inline Validation Error Banner (auto-scrolled to top)
                     if (!validationError.isNullOrBlank()) {
                         item {
@@ -2957,7 +2833,11 @@ fun SalesFoundationScreen(
                             partyNameInput = customPartyName,
                             partyGstinInput = customPartyGstin,
                             supplierStateCode = supplierStateCode,
-                            placeOfSupplyStateCode = placeOfSupplyStateCode,
+                            placeOfSupplyStateCode = effectivePlaceOfSupplyCode,
+                            showPartyStateMissingHint = selectedPartyEntity != null &&
+                                selectedPartyEntity.stateCode.isBlank() &&
+                                supplierStateCode.isNotBlank() &&
+                                effectivePlaceOfSupplyCode == supplierStateCode,
                             isReverseCharge = isReverseCharge,
                             supplyTypeOverride = isExportOrSez,
                             isCashSaleToggle = isCashSaleToggle,
@@ -3005,6 +2885,9 @@ fun SalesFoundationScreen(
                                 isCashSaleToggle = enabled
                                 if (enabled) {
                                     receivedNowRupeesText = "FULL"
+                                    if (selectedPartyId.isBlank() && placeOfSupplyStateCode.isBlank() && supplierStateCode.isNotBlank()) {
+                                        placeOfSupplyStateCode = supplierStateCode
+                                    }
                                     validationError = null
                                 }
                                 hasUnsavedChanges = true
@@ -3873,8 +3756,9 @@ fun SalesFoundationScreen(
                                     val now = System.currentTimeMillis()
                                     val companyId = activeCompany?.id ?: "local"
                                     val newPartyId = UUID.randomUUID().toString()
-                                    val stateCode = if (qGstin.length >= 2) qGstin.take(2) else (activeCompany?.stateCode ?: "27")
-                                    val stateName = Validators.indianStateMap[stateCode] ?: "Maharashtra"
+                                    val detectedSt = Validators.extractStateFromGstin(qGstin)
+                                    val stateCode = detectedSt?.code.orEmpty()
+                                    val stateName = detectedSt?.name.orEmpty()
                                     val newParty = PartyEntity(
                                         id = newPartyId,
                                         companyId = companyId,
@@ -3885,8 +3769,8 @@ fun SalesFoundationScreen(
                                         pan = Validators.extractPanFromGstin(qGstin) ?: "",
                                         stateCode = stateCode,
                                         stateName = stateName,
-                                        groupId = "${companyId}_grp_retail",
-                                        groupName = "Retail Customers",
+                                        groupId = "",
+                                        groupName = "",
                                         createdAt = now,
                                         updatedAt = now
                                     )
@@ -3894,7 +3778,7 @@ fun SalesFoundationScreen(
                                     selectedPartyId = newPartyId
                                     customPartyName = newParty.name
                                     customPartyGstin = newParty.gstin
-                                    placeOfSupplyStateCode = stateCode
+                                    placeOfSupplyStateCode = stateCode.ifBlank { supplierStateCode }
                                     hasUnsavedChanges = true
                                     showQuickAddPartyDialog = false
                                 }
@@ -4353,10 +4237,9 @@ fun SalesFoundationScreen(
                 TextButton(
                     onClick = {
                         val id = deletingTxnId!!
-                        localFallbackDocs.removeAll { it.id == id }
                         onCancelDocument(id, "Deleted by user")
                         deletingTxnId = null
-                        activeBanner = "✓ Deleted ${targetTxn?.docNumber ?: ""}"
+                        activeBanner = "Deleted ${targetTxn?.docNumber ?: ""}"
                     }
                 ) {
                     Text("Delete", color = CoralError, fontWeight = FontWeight.Bold)
@@ -5035,10 +4918,10 @@ fun SalesFoundationScreen(
                                 templateTitle = newRecTitle.trim(),
                                 docType = SalesDocTypes.TAX_INVOICE,
                                 partyId = firstParty?.id ?: "",
-                                partyName = firstParty?.name ?: "Mehta Kirana & Traders",
-                                partyGstin = firstParty?.gstin ?: "27AAPFM3456D1Z9",
-                                placeOfSupplyStateCode = firstParty?.stateCode ?: "27",
-                                placeOfSupplyStateName = firstParty?.stateName ?: "Maharashtra",
+                                partyName = firstParty?.name ?: "Cash Customer",
+                                partyGstin = firstParty?.gstin ?: "",
+                                placeOfSupplyStateCode = firstParty?.stateCode?.ifBlank { activeCompany?.stateCode.orEmpty() } ?: activeCompany?.stateCode.orEmpty(),
+                                placeOfSupplyStateName = firstParty?.stateName?.ifBlank { activeCompany?.stateName.orEmpty() } ?: activeCompany?.stateName.orEmpty(),
                                 frequency = newRecFrequency,
                                 intervalDays = days,
                                 nextRunDate = now + days * 86_400_000L,

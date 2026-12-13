@@ -466,16 +466,10 @@ data class ItemImportPreviewRow(
 object VanijyaCsvPorters {
 
     const val PARTY_CSV_TEMPLATE =
-        "Name,Type(CUSTOMER/SUPPLIER/BOTH),Phone,GSTIN,OpeningBalanceRupees,Direction(COLLECT/PAY),CreditLimitRupees,CreditDays,Group\n" +
-            "Reliance Metro Cash & Carry,SUPPLIER,9820198201,27AAACR5055K1Z7,38500,PAY,200000,30,FMCG Distributors\n" +
-            "Annapurna Super Store,CUSTOMER,9876543219,27AADCA2233B1Z5,16400,COLLECT,100000,15,Retail Buyers\n" +
-            "Surya Electricals & Hardware,BOTH,9811122233,24AABCS1429B1Z1,9200,COLLECT,75000,30,Wholesale Buyers"
+        "Name,Type(CUSTOMER/SUPPLIER/BOTH),Phone,GSTIN,OpeningBalanceRupees,Direction(COLLECT/PAY),CreditLimitRupees,CreditDays,Group\n"
 
     const val ITEM_CSV_TEMPLATE =
-        "Name,Code,HSN,Category,PrimaryUnit,SecondaryUnit,ConversionRate,SalePriceRupees,PurchasePriceRupees,WholesalePriceRupees,MRPRupees,TaxPercent,OpeningStock,MinStockAlert,Barcode\n" +
-            "Aashirvaad Shudh Chakki Atta 10kg,SKU-ATTA-10,1101,Kirana & Staples,BAG,BOX,4,465,410,445,495,5,45,10,8901725121242\n" +
-            "Havells 9W LED Bulb Cool Day Light,SKU-LED-9W,8539,Electricals,PCS,BOX,12,85,58,74,120,12,120,24,8901234560098\n" +
-            "Pidilite Fevicol SH 1kg Jar,SKU-FEV-1KG,3506,Hardware & Adhesives,PCS,BOX,10,270,215,250,295,18,18,6,8901860010258"
+        "Name,Code,HSN,Category,PrimaryUnit,SecondaryUnit,ConversionRate,SalePriceRupees,PurchasePriceRupees,WholesalePriceRupees,MRPRupees,TaxPercent,OpeningStock,MinStockAlert,Barcode\n"
 
     fun parsePartyCsvPreview(
         csvText: String,
@@ -506,8 +500,8 @@ object VanijyaCsvPorters {
                     partyType = type,
                     phone = phone,
                     gstin = gstin,
-                    stateCode = detectedState?.code ?: "27",
-                    stateName = detectedState?.name ?: "Maharashtra",
+                    stateCode = detectedState?.code.orEmpty(),
+                    stateName = detectedState?.name.orEmpty(),
                     openingBalance = openingMoney,
                     isToCollect = isCollect,
                     creditLimit = creditLimit,
@@ -645,7 +639,7 @@ object BarcodeAndImageHelper {
         widthPx: Int = 520,
         heightPx: Int = 140
     ): Bitmap {
-        val normalized = codeText.ifBlank { "8901234567890" }
+        val normalized = codeText.ifBlank { "0000000000000" }
         val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(android.graphics.Color.WHITE)

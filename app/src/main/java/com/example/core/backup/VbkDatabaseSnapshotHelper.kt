@@ -82,7 +82,7 @@ data class VbkSerializedSettings(
             activeUserName = activeUserName.ifBlank { "Owner" },
             activeUserRole = runCatching { AppRole.valueOf(activeUserRole) }.getOrDefault(AppRole.OWNER),
             languageCode = languageCode.ifBlank { "en" },
-            themeMode = runCatching { ThemeMode.valueOf(themeMode) }.getOrDefault(ThemeMode.SYSTEM),
+            themeMode = runCatching { ThemeMode.valueOf(themeMode) }.getOrDefault(ThemeMode.LIGHT),
             autoLockTimeout = runCatching { AutoLockTimeout.valueOf(autoLockTimeout) }
                 .getOrDefault(AutoLockTimeout.ONE_MINUTE),
             hideAmounts = hideAmounts,
@@ -142,7 +142,7 @@ data class VbkSerializedSettings(
                 activeUserName = obj.optString("activeUserName", "Owner"),
                 activeUserRole = obj.optString("activeUserRole", AppRole.OWNER.name),
                 languageCode = obj.optString("languageCode", "en"),
-                themeMode = obj.optString("themeMode", ThemeMode.SYSTEM.name),
+                themeMode = obj.optString("themeMode", ThemeMode.LIGHT.name),
                 autoLockTimeout = obj.optString("autoLockTimeout", AutoLockTimeout.ONE_MINUTE.name),
                 hideAmounts = obj.optBoolean("hideAmounts", false),
                 blockScreenshots = obj.optBoolean("blockScreenshots", false),

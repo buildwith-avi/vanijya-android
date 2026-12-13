@@ -162,8 +162,6 @@ data class SettingsStep9BProps(
     val onRepairBalancesAndOrphans: ((Boolean, String) -> Unit) -> Unit = { cb -> cb(true, "Checked") },
     val onRebuildSearchIndexes: ((Boolean, String) -> Unit) -> Unit = { cb -> cb(true, "Rebuilt") },
     val onOptimizeDatabase: ((Boolean, String) -> Unit) -> Unit = { cb -> cb(true, "Optimized") },
-    val onLoadSampleBusiness: ((Boolean, String) -> Unit) -> Unit = { cb -> cb(true, "Loaded") },
-    val onDeleteSampleBusiness: ((Boolean, String) -> Unit) -> Unit = { cb -> cb(true, "Removed") },
     val onNavigateToRoute: (String) -> Unit = {}
 )
 
@@ -843,11 +841,11 @@ private fun SettingsMainListPane(
                     )
                     SettingsRowDivider()
                     SettingsRow(
-                        title = "Data integrity and sample data",
+                        title = "Data integrity and repair",
                         summary = reconciliationProps.step9BProps.integrityReport?.let { rep ->
                             if (rep.isHealthy) "Healthy • SQLite & ledgers verified"
                             else "${rep.totalIssueCount} issue(s) detected • tap to inspect"
-                        } ?: "Check database health, repair ledgers or try demo firm",
+                        } ?: "Check database health, repair ledgers and rebuild search",
                         icon = Icons.Default.FactCheck,
                         highlighted = selectedDestination == SettingsDestination.DATA_INTEGRITY,
                         testTag = "settings_nav_data_integrity",
@@ -1353,14 +1351,7 @@ private fun SettingsDetailRouter(
                 onRunDiagnostics = reconciliationProps.step9BProps.onRunDiagnostics,
                 onRepairBalancesAndOrphans = reconciliationProps.step9BProps.onRepairBalancesAndOrphans,
                 onRebuildSearchIndexes = reconciliationProps.step9BProps.onRebuildSearchIndexes,
-                onOptimizeDatabase = reconciliationProps.step9BProps.onOptimizeDatabase,
-                onLoadSampleBusiness = reconciliationProps.step9BProps.onLoadSampleBusiness,
-                onDeleteSampleBusiness = reconciliationProps.step9BProps.onDeleteSampleBusiness,
-                onSwitchToSampleBusiness = {
-                    companies.firstOrNull {
-                        com.example.core.database.SampleBusinessSeeder.isSampleCompany(it.id)
-                    }?.let { onSwitchCompany(it) }
-                }
+                onOptimizeDatabase = reconciliationProps.step9BProps.onOptimizeDatabase
             )
 
             SettingsDestination.RESET_APP -> ResetAppSubScreen(

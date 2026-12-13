@@ -136,7 +136,7 @@ object Step6AConstants {
         HolidayPreset(Calendar.JANUARY, 26, "Republic Day", "PUBLIC"),
         HolidayPreset(Calendar.MARCH, 4, "Holi", "PUBLIC"),
         HolidayPreset(Calendar.APRIL, 14, "Ambedkar Jayanti", "PUBLIC"),
-        HolidayPreset(Calendar.MAY, 1, "Labour Day / Maharashtra Day", "PUBLIC"),
+        HolidayPreset(Calendar.MAY, 1, "Labour Day / May Day", "PUBLIC"),
         HolidayPreset(Calendar.AUGUST, 15, "Independence Day", "PUBLIC"),
         HolidayPreset(Calendar.OCTOBER, 2, "Gandhi Jayanti", "PUBLIC"),
         HolidayPreset(Calendar.OCTOBER, 20, "Dussehra / Vijayadashami", "PUBLIC"),

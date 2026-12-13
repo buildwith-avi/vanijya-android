@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.EventBusy
@@ -128,10 +129,6 @@ import com.example.core.designsystem.GlassSheet
 import com.example.core.designsystem.VanijyaBottomSheet
 import com.example.core.designsystem.GlassTile
 import com.example.core.designsystem.InvoiceRow
-import com.example.core.designsystem.StatGrid
-import com.example.core.designsystem.StatGridItem
-import com.example.core.designsystem.ToolGrid
-import com.example.core.designsystem.ToolGridItem
 import com.example.core.designsystem.StatGrid
 import com.example.core.designsystem.StatGridItem
 import com.example.core.designsystem.ToolGrid
@@ -262,7 +259,8 @@ fun HomeDashboardScreen(
     backupHealth: BackupHealthSummary? = null,
     showFirstInvoiceBackupTip: Boolean = false,
     onDismissFirstInvoiceBackupTip: () -> Unit = {},
-    onRestoreFirmFromBackup: (Uri, String, Long) -> Unit = { _, _, _ -> }
+    onRestoreFirmFromBackup: (Uri, String, Long) -> Unit = { _, _, _ -> },
+    onDismissGettingStarted: () -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val glass = LocalVanijyaGlass.current
@@ -312,13 +310,13 @@ fun HomeDashboardScreen(
 
     val datePresets = remember {
         listOf(
-            DashboardDatePreset("Today", 1L, "12.4% vs yesterday", isPositiveTrend = true),
-            DashboardDatePreset("Yesterday", 1L, "4.1% vs prior day", isPositiveTrend = true),
-            DashboardDatePreset("This Week", 4L, "14.8% vs last week", isPositiveTrend = true),
-            DashboardDatePreset("This Month", 10L, "18.6% vs last month", isPositiveTrend = true),
-            DashboardDatePreset("This Quarter", 26L, "22.1% vs last Qtr", isPositiveTrend = true),
-            DashboardDatePreset("This FY", 85L, "31.5% YoY", isPositiveTrend = true),
-            DashboardDatePreset("Custom", 12L, "01 Apr – Today", isPositiveTrend = true, showTrendArrow = false)
+            DashboardDatePreset("Today", 1L, "", isPositiveTrend = true, showTrendArrow = false),
+            DashboardDatePreset("Yesterday", 1L, "", isPositiveTrend = true, showTrendArrow = false),
+            DashboardDatePreset("This Week", 4L, "", isPositiveTrend = true, showTrendArrow = false),
+            DashboardDatePreset("This Month", 10L, "", isPositiveTrend = true, showTrendArrow = false),
+            DashboardDatePreset("This Quarter", 26L, "", isPositiveTrend = true, showTrendArrow = false),
+            DashboardDatePreset("This FY", 85L, "", isPositiveTrend = true, showTrendArrow = false),
+            DashboardDatePreset("Custom", 12L, "", isPositiveTrend = true, showTrendArrow = false)
         )
     }
     val activePreset = datePresets[selectedDateRangeIndex.coerceIn(0, datePresets.lastIndex)]
@@ -560,8 +558,8 @@ fun HomeDashboardScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = activeCompany?.businessName?.ifBlank { "A.K. Enterprises" }
-                                ?: "A.K. Enterprises",
+                            text = activeCompany?.businessName?.ifBlank { "Your business" }
+                                ?: "Your business",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
@@ -677,6 +675,97 @@ fun HomeDashboardScreen(
                             )
                         )
                     )
+                }
+            }
+        }
+
+        // 2A-GETTING-STARTED. DISMISSIBLE NEW-USER CHECKLIST (only while setup tasks remain)
+        val hasPartyStep = activeParties.isNotEmpty()
+        val hasItemStep = items.any { !it.isDeleted }
+        val hasInvoiceStep = transactions.any { !it.isDeleted && it.docType in SalesDocTypes.salesRevenueTypes }
+        val hasBackupStep = (backupHealth?.lastBackupAtMs ?: 0L) > 0L
+        val allGettingStartedDone = hasPartyStep && hasItemStep && hasInvoiceStep && hasBackupStep
+        if (!prefs.gettingStartedDismissed && !allGettingStartedDone) {
+            item {
+                val steps = listOf(
+                    Triple("Add your first party", hasPartyStep, "parties"),
+                    Triple("Add your first item", hasItemStep, "items"),
+                    Triple("Create your first invoice", hasInvoiceStep, "billing_new_sale"),
+                    Triple("Back up your data", hasBackupStep, "settings_dest:BACKUP_RESTORE")
+                )
+                val completedCount = steps.count { it.second }
+                GlassCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dashboard_getting_started_card"),
+                    cornerRadius = 22.dp,
+                    accentTint = EmeraldPrimary,
+                    contentPadding = PaddingValues(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Getting Started",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "$completedCount of ${steps.size} steps completed",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TextButton(
+                            onClick = onDismissGettingStarted,
+                            modifier = Modifier.testTag("getting_started_dismiss_btn")
+                        ) {
+                            Text("Dismiss")
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    steps.forEachIndexed { idx, (label, done, route) ->
+                        if (idx > 0) {
+                            HorizontalDivider(
+                                color = glass.subtleDivider,
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onNavigateToRoute(route) }
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                                .testTag("getting_started_step_$idx"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (done) Icons.Default.CheckCircle else Icons.Default.AddCircleOutline,
+                                contentDescription = if (done) "Completed" else "Pending",
+                                tint = if (done) EmeraldPrimary else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontWeight = if (done) FontWeight.Normal else FontWeight.SemiBold
+                                ),
+                                color = if (done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = if (done) "Done" else "Start",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = if (done) EmeraldPrimary else MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -799,8 +888,10 @@ fun HomeDashboardScreen(
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            MiniTrendLine(isPositive = true, color = EmeraldPrimary)
+                            if (totalCash.paise != 0L) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                MiniTrendLine(isPositive = totalCash.paise > 0L, color = if (totalCash.paise > 0L) EmeraldPrimary else CoralError)
+                            }
                         }
                         Spacer(modifier = Modifier.height(2.dp))
                         AmountText(
@@ -1037,18 +1128,15 @@ fun HomeDashboardScreen(
 
         // 6. SUMMARY GLASS TILES (role-gated: purchase & profit hidden from Salesperson)
         item {
-            val trendTint = if (activePreset.isPositiveTrend) {
-                if (glass.isDark) EmeraldPrimary else StatusEmeraldTextLight
-            } else {
-                if (glass.isDark) CoralError else StatusCoralTextLight
-            }
+            val hasSummaryActivity = activeSalesDocsInRange.isNotEmpty() ||
+                activePurchaseDocsInRange.isNotEmpty() ||
+                rangeExpensesPaise > 0L ||
+                rangeOtherIncomePaise > 0L
             SectionHeader(
                 title = "${activePreset.label} Summary",
-                actionText = if (rolePerms.canView(AppModule.REPORTS)) activePreset.changeVsPrev else null,
-                actionIcon = if (activePreset.showTrendArrow) {
-                    if (activePreset.isPositiveTrend) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward
-                } else null,
-                actionTint = if (activePreset.showTrendArrow) trendTint else null,
+                actionText = if (rolePerms.canView(AppModule.REPORTS) && hasSummaryActivity) "Open Reports" else null,
+                actionIcon = null,
+                actionTint = null,
                 onActionClick = if (rolePerms.canView(AppModule.REPORTS)) ({ onNavigateToRoute("reports") }) else null
             )
             Spacer(modifier = Modifier.height(6.dp))
@@ -1065,9 +1153,9 @@ fun HomeDashboardScreen(
                             amount = rangeSales,
                             icon = Icons.AutoMirrored.Filled.TrendingUp,
                             accentColor = EmeraldPrimary,
-                            subtitle = "GST Invoices",
-                            changeBadge = "+18.4%",
-                            showTrendLine = true,
+                            subtitle = if (activeSalesDocsInRange.isEmpty()) "No invoices yet" else "${activeSalesDocsInRange.size} GST invoice(s)",
+                            changeBadge = null,
+                            showTrendLine = false,
                             isPositiveTrend = true,
                             masked = prefs.hideAmounts,
                             decimals = prefs.decimalPlaces,
@@ -1083,9 +1171,9 @@ fun HomeDashboardScreen(
                             amount = rangePurchases,
                             icon = Icons.Default.ShoppingCart,
                             accentColor = PurchaseBlue,
-                            subtitle = "Supplier Bills",
-                            changeBadge = "+6.2%",
-                            showTrendLine = true,
+                            subtitle = if (activePurchaseDocsInRange.isEmpty()) "No bills yet" else "${activePurchaseDocsInRange.size} supplier bill(s)",
+                            changeBadge = null,
+                            showTrendLine = false,
                             isPositiveTrend = false,
                             masked = prefs.hideAmounts,
                             decimals = prefs.decimalPlaces,
@@ -1101,9 +1189,9 @@ fun HomeDashboardScreen(
                             amount = rangeExpenses,
                             icon = Icons.AutoMirrored.Filled.TrendingDown,
                             accentColor = CoralError,
-                            subtitle = "Direct & Indirect",
-                            changeBadge = expenseRangeAnalytics.changePercentText,
-                            showTrendLine = true,
+                            subtitle = if (rangeExpensesPaise == 0L) "No expenses yet" else "Direct & Indirect",
+                            changeBadge = if (rangeExpensesPaise > 0L) expenseRangeAnalytics.changePercentText else null,
+                            showTrendLine = rangeExpensesPaise > 0L,
                             isPositiveTrend = !expenseRangeAnalytics.isIncrease,
                             masked = prefs.hideAmounts,
                             decimals = prefs.decimalPlaces,
@@ -1119,9 +1207,13 @@ fun HomeDashboardScreen(
                             amount = rangeProfit,
                             icon = Icons.Default.Savings,
                             accentColor = if (rangeProfit.paise >= 0L) GoldPrimary else CoralError,
-                            subtitle = if (rangeOtherIncomePaise > 0L) "Incl. Other Income" else "Net Margin",
-                            changeBadge = if (rangeProfit.paise >= 0L) "Net +" else "Net -",
-                            showTrendLine = true,
+                            subtitle = when {
+                                !hasSummaryActivity -> "No activity yet"
+                                rangeOtherIncomePaise > 0L -> "Incl. Other Income"
+                                else -> "Net Margin"
+                            },
+                            changeBadge = if (hasSummaryActivity) (if (rangeProfit.paise >= 0L) "Net +" else "Net -") else null,
+                            showTrendLine = hasSummaryActivity,
                             isPositiveTrend = rangeProfit.paise >= 0L,
                             masked = prefs.hideAmounts,
                             decimals = prefs.decimalPlaces,
@@ -2208,7 +2300,7 @@ fun HomeDashboardScreen(
         GlassSheet(
             onDismissRequest = { showProfileSheet = false },
             title = "${prefs.activeUserName} (${prefs.activeUserRole.displayName})",
-            subtitle = activeCompany?.businessName ?: "A.K. Enterprises"
+            subtitle = activeCompany?.businessName?.ifBlank { "Your business" } ?: "Your business"
         ) {
             VanijyaButton(
                 text = "Switch User Role by 6-Digit PIN",
@@ -2396,7 +2488,7 @@ fun HomeDashboardScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Enter 6-digit PIN for Owner (your PIN), Manager (222222), Salesperson (333333), Accountant (444444), or Viewer (555555):",
+                        text = "Enter a 6-digit user PIN to switch roles. You can add team users in Settings > Users & Permissions.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

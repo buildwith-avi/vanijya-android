@@ -67,6 +67,9 @@ fun GstDetailsSubScreen(
 
     var registrationType by remember(current.id, current.updatedAt) { mutableStateOf(current.registrationType) }
     var gstinText by remember(current.id, current.updatedAt) { mutableStateOf(current.gstin) }
+    var stateCode by remember(current.id, current.updatedAt) { mutableStateOf(current.stateCode.ifBlank { activeCompany?.stateCode.orEmpty() }) }
+    var stateName by remember(current.id, current.updatedAt) { mutableStateOf(current.stateName.ifBlank { activeCompany?.stateName.orEmpty() }) }
+    var stateError by remember(current.id, current.updatedAt) { mutableStateOf<String?>(null) }
     var filingFrequency by remember(current.id, current.updatedAt) { mutableStateOf(current.filingFrequency) }
     var turnoverBracket by remember(current.id, current.updatedAt) { mutableStateOf(current.turnoverBracket) }
     var hsnUpTo5CrText by remember(current.id, current.updatedAt) { mutableStateOf(current.hsnDigitsUpTo5Cr.toString()) }
@@ -115,6 +118,8 @@ fun GstDetailsSubScreen(
 
     val hasUnsavedChanges = registrationType != current.registrationType ||
         cleanGstin != current.gstin ||
+        stateCode != current.stateCode ||
+        stateName != current.stateName ||
         filingFrequency != current.filingFrequency ||
         turnoverBracket != current.turnoverBracket ||
         hsnUpTo5CrText != current.hsnDigitsUpTo5Cr.toString() ||
@@ -156,6 +161,17 @@ fun GstDetailsSubScreen(
                 scope.launch { snackbarHostState.showSnackbar(gstinValidation.reason) }
                 return@SettingsSubScreenScaffold
             }
+            if (registrationType != GstConstants.REG_UNREGISTERED && stateCode.isBlank()) {
+                stateError = "Select your state"
+                scope.launch { snackbarHostState.showSnackbar("Select your state to save GST details") }
+                return@SettingsSubScreenScaffold
+            }
+            if (registrationType != GstConstants.REG_UNREGISTERED && Validators.hasGstinStateMismatch(cleanGstin, stateCode)) {
+                stateError = "State does not match GSTIN"
+                scope.launch { snackbarHostState.showSnackbar("State does not match GSTIN") }
+                return@SettingsSubScreenScaffold
+            }
+            stateError = null
             val parsedCompBps = ((compRateText.toDoubleOrNull() ?: (current.compositionRateBps / 100.0)) * 100.0).toInt().coerceIn(0, 2800)
             val parsedB2clPaise = (b2clRupeesText.toLongOrNull() ?: (current.b2clThresholdPaise / 100L)).coerceAtLeast(0L) * 100L
             val parsedEwayPaise = (ewayThresholdRupeesText.toLongOrNull() ?: (current.ewayThresholdPaise / 100L)).coerceAtLeast(0L) * 100L
@@ -164,8 +180,8 @@ fun GstDetailsSubScreen(
             val updated = current.copy(
                 registrationType = registrationType,
                 gstin = cleanGstin,
-                stateCode = detectedState?.code ?: current.stateCode,
-                stateName = detectedState?.name ?: current.stateName,
+                stateCode = stateCode,
+                stateName = stateName.ifBlank { Validators.stateNameForCode(stateCode) },
                 pan = detectedPan ?: current.pan,
                 filingFrequency = filingFrequency,
                 turnoverBracket = turnoverBracket,
@@ -233,16 +249,26 @@ fun GstDetailsSubScreen(
                 ) {
                     OutlinedTextField(
                         value = gstinText,
-                        onValueChange = { if (it.length <= 15) gstinText = it.uppercase() },
+                        onValueChange = { raw ->
+                            val upper = raw.uppercase().take(15)
+                            gstinText = upper
+                            if (upper.length == 15 && Validators.validateGstin(upper, verifyChecksumStrictly = false) is Validators.ValidationResult.Valid) {
+                                Validators.extractStateFromGstin(upper)?.let { st ->
+                                    stateCode = st.code
+                                    stateName = st.name
+                                    stateError = null
+                                }
+                            }
+                        },
                         label = { Text("GSTIN (15 characters)") },
-                        placeholder = { Text("27AAPFU0939F1ZV") },
+                        placeholder = { Text("Enter 15-character GSTIN") },
                         singleLine = true,
                         isError = cleanGstin.isNotEmpty() && gstinValidation is Validators.ValidationResult.Invalid,
                         supportingText = {
                             when {
                                 cleanGstin.isEmpty() -> Text("Offline format + Mod-36 checksum validation")
                                 gstinValidation is Validators.ValidationResult.Invalid -> Text(gstinValidation.reason)
-                                else -> Text("Valid GSTIN • State: ${detectedState?.code} ${detectedState?.name} • PAN: ${detectedPan.orEmpty()}")
+                                else -> Text("Valid GSTIN • State: ${detectedState?.name.orEmpty()} (${detectedState?.code.orEmpty()}) • PAN: ${detectedPan.orEmpty()}")
                             }
                         },
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
@@ -250,6 +276,21 @@ fun GstDetailsSubScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("gst_gstin_input")
+                    )
+                    com.example.core.designsystem.StatePickerField(
+                        stateCode = stateCode,
+                        stateName = stateName,
+                        onStateSelected = { code, name ->
+                            stateCode = code
+                            stateName = name
+                            stateError = null
+                        },
+                        label = "State / Place of Supply",
+                        placeholder = "Select state",
+                        errorText = stateError,
+                        gstinForMismatchCheck = cleanGstin,
+                        includeOtherTerritory = true,
+                        testTagPrefix = "gst_details_state"
                     )
                     if (detectedState != null || detectedPan != null) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

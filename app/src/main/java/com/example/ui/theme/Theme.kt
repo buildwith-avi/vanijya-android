@@ -187,7 +187,7 @@ val VanijyaShapes = Shapes(
 
 @Composable
 fun VanijyaTheme(
-    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    themeMode: ThemeMode = ThemeMode.LIGHT,
     reduceGlassEffects: Boolean = false,
     content: @Composable () -> Unit
 ) {
