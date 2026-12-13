@@ -1,7 +1,6 @@
 <div align="center">
 
-<!-- Add your logo file at docs/logo.png (or remove this line) -->
-<img src="docs/logo.png" alt="Vanijya logo" width="110" />
+
 
 # Vanijya
 
@@ -15,10 +14,9 @@
 ![Offline](https://img.shields.io/badge/Data-100%25%20Offline-0FB57F?style=for-the-badge)
 ![Encrypted](https://img.shields.io/badge/Storage-AES--256%20Encrypted-2A1B6B?style=for-the-badge)
 
-<!-- Replace <your-username>, <repo-name> and <workflow-file> with your own values -->
-[![Build](https://github.com/<your-username>/<repo-name>/actions/workflows/<workflow-file>.yml/badge.svg)](https://github.com/<your-username>/<repo-name>/actions)
 
-**[🌐 Live demo](https://<your-username>.github.io/vanijya-demo/)** · **[📱 Download APK](#-try-it)** · **[🎬 Walkthrough video](#-walkthrough)** · **[📂 Source code](#%EF%B8%8F-project-structure)**
+
+· **[📱 Download APK](#-try-it)** ·  
 
 </div>
 
@@ -36,34 +34,6 @@ The idea behind it: small businesses should not have to hand their sales and cus
 | **Domain** | Small-business accounting, billing and compliance (India) |
 | **Focus** | Offline-first architecture, financial correctness, premium UI |
 | **Stack** | Kotlin · Jetpack Compose · Room · SQLCipher · Hilt · Coroutines |
-
----
-
-## 🎬 Walkthrough
-
-> Add a short screen recording (60 to 90 seconds) of the real app here. On GitHub you can drag an MP4 into this file's editor to upload it, then paste the link.
-
-```text
-docs/media/walkthrough.mp4
-```
-
----
-
-## 📱 Screenshots
-
-> Put your screenshots in `docs/screenshots/` and update the file names.
-
-| Dashboard (Light) | Dashboard (Dark) | Invoice builder |
-|:---:|:---:|:---:|
-| ![Dashboard light](docs/screenshots/dashboard-light.png) | ![Dashboard dark](docs/screenshots/dashboard-dark.png) | ![Invoice builder](docs/screenshots/invoice-builder.png) |
-
-| Invoice PDF | Stock | Staff and payroll |
-|:---:|:---:|:---:|
-| ![Invoice PDF](docs/screenshots/invoice-pdf.png) | ![Stock](docs/screenshots/stock.png) | ![Staff](docs/screenshots/staff.png) |
-
-| GST reports | Backup and restore | Settings |
-|:---:|:---:|:---:|
-| ![GST](docs/screenshots/gst.png) | ![Backup](docs/screenshots/backup.png) | ![Settings](docs/screenshots/settings.png) |
 
 ---
 
@@ -184,8 +154,6 @@ vanijya/
 ---
 
 ## 📲 Try It
-
-- **Live web demo:** an interactive simulation with sample data: [open the demo](https://<your-username>.github.io/vanijya-demo/)
 - **Android APK:** download the latest build from the **Releases** page, or from **Actions → latest successful run → Artifacts**. Installing needs Android 8.0 or newer, and you may have to allow "Install unknown apps" for your browser or file manager.
 
 > If a newer test build refuses to install over an older one, create a backup first (Settings → Data → Backup and Restore), uninstall, install the new APK and restore.
@@ -197,8 +165,8 @@ vanijya/
 **Requirements:** Android Studio (latest stable), JDK 17, Android SDK 26 or higher.
 
 ```bash
-git clone https://github.com/<your-username>/<repo-name>.git
-cd <repo-name>
+git clone https://github.com/buildwith-avi/<repo-name>.git
+cd vanijya-andriod
 ./gradlew assembleDebug        # debug APK in app/build/outputs/apk/debug/
 ./gradlew test                 # unit tests
 ./gradlew connectedAndroidTest # instrumented tests (needs an emulator or phone)
@@ -218,7 +186,7 @@ cd <repo-name>
 ## 🤖 Development Approach
 
 <!-- Edit this section so it matches how you really built the project. -->
-Designed, directed and tested by **<Your Name>**. The product requirements, UX decisions, feature specifications and bug triage are mine, and the code was produced with AI-assisted development in Google AI Studio, working in small, tested steps with prompts documented in the repository history. Every module was run on a device or emulator and checked against hand-calculated examples for GST, stock and payroll.
+Designed, directed and tested by **Avishek Shaw**. The product requirements, UX decisions, feature specifications and bug triage are mine, and the code was produced with AI-assisted development in Google AI Studio, working in small, tested steps with prompts documented in the repository history. Every module was run on a device or emulator and checked against hand-calculated examples for GST, stock and payroll.
 
 ---
 
@@ -252,8 +220,8 @@ Vanijya helps prepare GST, payroll and income-tax data. It is not tax or legal a
 
 ## 📬 Contact
 
-**<Your Name>** · Android developer
-[LinkedIn](https://linkedin.com/in/<your-handle>) · [Portfolio](https://<your-site>) · [Email](mailto:<your-email>)
+**Avishek Shaw** · Android developer
+ [Email](mailto: shawavishek103@gmail.com)
 
 ## 📄 License
 
